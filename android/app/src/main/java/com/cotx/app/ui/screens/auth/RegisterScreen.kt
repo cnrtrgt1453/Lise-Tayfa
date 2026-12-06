@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.sp
 import com.cotx.app.ui.components.AcademicBackground
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.util.DebugErrorDialog
+import com.cotx.app.util.AuthErrorReporting
 import com.cotx.app.util.DebugErrorInfo
 import com.cotx.app.util.GoogleCredentialAuth
 import com.cotx.app.util.GoogleSignInCancelled
@@ -34,7 +35,7 @@ fun RegisterScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var errorDialogMessage by remember { mutableStateOf<String?>(null) }
-    // GEÇİCİ DEBUG: ham Google/Play Services hatası için ekran içi pop-up.
+    // Ham Google/Play Services hatası için ekran içi pop-up (yalnızca debug derlemede dolar).
     var debugErrorInfo by remember { mutableStateOf<DebugErrorInfo?>(null) }
 
     // --- Credential Manager tabanlı "Google ile Kaydol" akışı ---
@@ -47,8 +48,8 @@ fun RegisterScreen(
                 // Kullanıcı hesap seçim ekranını kapattığında/iptal ettiğinde hata pop-up'ı çıkartma
             } catch (e: Exception) {
                 viewModel.setError(
-                    e.message ?: e.localizedMessage ?: "Google ile kaydolunamadı",
-                    DebugErrorInfo.from(e, context)
+                    AuthErrorReporting.userMessage(e, AuthErrorReporting.GENERIC_GOOGLE_REGISTER_ERROR),
+                    AuthErrorReporting.debugInfoOrNull(e, context)
                 )
             }
         }
@@ -68,7 +69,7 @@ fun RegisterScreen(
         }
     }
 
-    // --- GEÇİCİ DEBUG: Ham Hata Pop-Up'ı (yayından önce kaldırın) ---
+    // --- Ham Hata Pop-Up'ı: yalnızca debug derlemede dolu gelir (bkz. AuthErrorReporting) ---
     debugErrorInfo?.let { info ->
         DebugErrorDialog(
             info = info,

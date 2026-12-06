@@ -6,7 +6,6 @@ import java.util.Date
 data class User(
     val uid: String = "",
     val displayName: String = "",
-    val email: String = "",
     val photoUrl: String = "",
     val bio: String = "",
     val examType: String = "", // "TYT/AYT" or "LGS"
@@ -23,7 +22,6 @@ data class User(
     val isPro: Boolean = false,
     val solvedCount: Int = 0,
     val askedCount: Int = 0,
-    val fcmToken: String = "",
     @ServerTimestamp
     val createdAt: Date? = null
 )

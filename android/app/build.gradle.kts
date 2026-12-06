@@ -61,6 +61,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     packaging {
         resources {
@@ -92,6 +93,12 @@ dependencies {
     implementation("com.google.firebase:firebase-firestore-ktx")
     implementation("com.google.firebase:firebase-storage-ktx")
     implementation("com.google.firebase:firebase-messaging-ktx")
+
+    // App Check: Firebase'e yalnızca resmi uygulamadan erişilebilmesi için
+    // (release: Play Integrity, debug: debug token).
+    implementation("com.google.firebase:firebase-appcheck-ktx")
+    releaseImplementation("com.google.firebase:firebase-appcheck-playintegrity")
+    debugImplementation("com.google.firebase:firebase-appcheck-debug")
 
     // Credential Manager - "Sign in with Google" (modern API, GoogleSignIn yerine)
     implementation("androidx.credentials:credentials:1.3.0")

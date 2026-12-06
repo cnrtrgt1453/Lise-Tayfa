@@ -12,9 +12,9 @@ class CotxFirebaseMessagingService : FirebaseMessagingService() {
         super.onNewToken(token)
         val currentUser = FirebaseAuth.getInstance().currentUser
         if (currentUser != null && currentUser.uid.isNotEmpty()) {
-            FirebaseFirestore.getInstance().collection("users")
-                .document(currentUser.uid)
-                .update("fcmToken", token)
+            com.cotx.app.data.repository.UserPrivateDataStore.saveFcmToken(
+                FirebaseFirestore.getInstance(), currentUser.uid, token
+            )
         }
     }
 

@@ -117,19 +117,30 @@ class QuestionRepository(
                 expiresAt = expiresDate
             )
 
-            firestore.collection("questions").document(questionId).set(question).await()
-
-            // Update askedCount and subjectCounts in user's profile safely with merge
-            if (authorId.isNotEmpty()) {
-                runCatching {
-                    firestore.collection("users").document(authorId).set(
+            // Soru ve profil sayacı (askedCount, subjectCounts) aynı batch'te yazılır.
+            // Güvenlik kuralı, sayacın yalnızca bu batch'te yeni bir soru oluşturulduğunda
+            // (lastQuestionId ile) artırılmasına izin verir.
+            val questionRef = firestore.collection("questions").document(questionId)
+            val savedWithCounter = authorId.isNotEmpty() && runCatching {
+                firestore.batch()
+                    .set(questionRef, question)
+                    .set(
+                        firestore.collection("users").document(authorId),
                         mapOf(
                             "askedCount" to FieldValue.increment(1),
-                            "subjectCounts" to mapOf(subject to FieldValue.increment(1))
+                            "subjectCounts" to mapOf(subject to FieldValue.increment(1)),
+                            "lastQuestionId" to questionId
                         ),
                         SetOptions.merge()
-                    ).await()
-                }
+                    )
+                    .commit().await()
+            }.isSuccess
+            if (!savedWithCounter) {
+                // Sayaç güncellenemese bile soru paylaşımı engellenmesin
+                questionRef.set(question).await()
+            }
+
+            if (authorId.isNotEmpty()) {
 
                 // Send notifications to author's followers
                 runCatching {
@@ -453,16 +464,28 @@ class QuestionRepository(
             replyToAuthorName = replyToAuthorName
         )
 
-        firestore.collection("questions").document(questionId)
-            .collection("solutions").document(solutionId)
-            .set(solution).await()
-
-        // Safely increment commentCount without blocking notification flow
-        runCatching {
-            firestore.collection("questions").document(questionId)
-                .update("commentCount", FieldValue.increment(1)).await()
+        // Yorum ve sorunun commentCount sayacı aynı batch'te yazılır.
+        // Güvenlik kuralı, sayacın yalnızca bu batch'te yeni bir yorum oluşturulduğunda
+        // (lastSolutionId ile) +1 artırılmasına izin verir.
+        val questionRef = firestore.collection("questions").document(questionId)
+        val solutionRef = questionRef.collection("solutions").document(solutionId)
+        val savedWithCounter = runCatching {
+            firestore.batch()
+                .set(solutionRef, solution)
+                .update(
+                    questionRef,
+                    mapOf(
+                        "commentCount" to FieldValue.increment(1),
+                        "lastSolutionId" to solutionId
+                    )
+                )
+                .commit().await()
         }.onFailure { e ->
-            android.util.Log.w("QuestionRepository", "Failed to increment commentCount: ${e.message}", e)
+            android.util.Log.w("QuestionRepository", "Failed to save solution with commentCount: ${e.message}", e)
+        }.isSuccess
+        if (!savedWithCounter) {
+            // Sayaç güncellenemese bile yorum paylaşımı engellenmesin
+            solutionRef.set(solution).await()
         }
 
         // Trigger notifications according to requirements:

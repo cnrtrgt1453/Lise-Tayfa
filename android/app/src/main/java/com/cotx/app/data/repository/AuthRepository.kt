@@ -30,7 +30,6 @@ class AuthRepository(
         val user = User(
             uid = uid,
             displayName = displayName,
-            email = email,
             field = field,
             targetUniversity = targetUniversity,
             targetMajor = targetMajor,
@@ -39,6 +38,7 @@ class AuthRepository(
         )
 
         firestore.collection("users").document(uid).set(user).await()
+        runCatching { UserPrivateDataStore.saveEmail(firestore, uid, email).await() }
         syncFcmToken(uid)
         user
     }
@@ -65,7 +65,6 @@ class AuthRepository(
             val newUser = User(
                 uid = uid,
                 displayName = firebaseUser.displayName ?: firebaseUser.email?.substringBefore("@") ?: "Öğrenci",
-                email = firebaseUser.email ?: "",
                 photoUrl = firebaseUser.photoUrl?.toString() ?: "",
                 field = "Sayısal",
                 targetUniversity = "Hedef Belirlenmedi",
@@ -74,6 +73,9 @@ class AuthRepository(
                 badges = listOf("Google Tayfası", "Yeni Tayfa")
             )
             firestore.collection("users").document(uid).set(newUser).await()
+            firebaseUser.email?.let { mail ->
+                runCatching { UserPrivateDataStore.saveEmail(firestore, uid, mail).await() }
+            }
             newUser
         }
         syncFcmToken(uid)
@@ -84,7 +86,7 @@ class AuthRepository(
         runCatching {
             val token = com.google.firebase.messaging.FirebaseMessaging.getInstance().token.await()
             if (!token.isNullOrEmpty()) {
-                firestore.collection("users").document(uid).update("fcmToken", token).await()
+                UserPrivateDataStore.saveFcmToken(firestore, uid, token).await()
             }
         }
     }

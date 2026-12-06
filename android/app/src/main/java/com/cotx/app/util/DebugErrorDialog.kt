@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * ============================================================================
- * GEÇİCİ HATA AYIKLAMA (DEBUG) BİLEŞENİ - YAYINDAN ÖNCE KALDIRIN
+ * HATA AYIKLAMA (DEBUG) BİLEŞENİ - yalnızca debug derlemede gösterilir (bkz. AuthErrorReporting)
  * ============================================================================
  * Google Sign-In / Credential Manager / Firebase Auth hatalarının ham
  * ayrıntısını (tam exception sınıf adı, mesaj, cause, stack trace, etkilenen API)

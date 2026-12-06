@@ -2,86 +2,322 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ORTAK: Alan doğrulama yardımcıları
+    // Alan yoksa geçerli sayılır; varsa metin olmalı ve en fazla `max` karakter olmalı
+    function optionalString(data, field, max) {
+      return !data.keys().hasAny([field])
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= max);
+    }
+    function requiredString(data, field, min, max) {
+      return data.keys().hasAny([field])
+        && data[field] is string
+        && data[field].size() >= min
+        && data[field].size() <= max;
+    }
+
+    // ORTAK: Beğeni (likedBy / likeCount) kontrolü
+    // - Kullanıcı likedBy listesine yalnızca KENDİ UID'sini ekleyip çıkarabilir
+    // - likeCount her zaman likedBy listesinin eleman sayısına eşit olmalıdır
+    function likeChangedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function isValidLikeToggle() {
+      let before = resource.data.get('likedBy', []).toSet();
+      let after = request.resource.data.get('likedBy', []).toSet();
+      let added = after.difference(before);
+      let removed = before.difference(after);
+      return likeChangedKeys().hasOnly(['likeCount', 'likedBy'])
+        && request.resource.data.get('likedBy', []).size() == after.size()   // tekrar eden UID yok
+        && request.resource.data.get('likeCount', 0) == after.size()
+        && added.difference([request.auth.uid].toSet()).size() == 0
+        && removed.difference([request.auth.uid].toSet()).size() == 0;
+    }
+
     // 1. SORULAR VE TAKTİKLER (questions)
     match /questions/{questionId} {
       // Giriş yapmış tüm kullanıcılar soruları/taktikleri okuyabilir
       allow read: if request.auth != null;
 
-      // Kullanıcılar sadece kendi adlarına soru oluşturabilir
-      allow create: if request.auth != null 
-                    && request.resource.data.authorId == request.auth.uid;
+      // Kullanıcılar sadece kendi adlarına, sıfır beğeni/yorumla soru oluşturabilir
+      allow create: if request.auth != null
+                    && request.resource.data.authorId == request.auth.uid
+                    && request.resource.data.get('likeCount', 0) == 0
+                    && request.resource.data.get('likedBy', []).size() == 0
+                    && request.resource.data.get('commentCount', 0) == 0
+                    && !request.resource.data.keys().hasAny(['lastSolutionId'])
+                    && validQuestionContent(request.resource.data)
+                    // Süre en fazla 3 gün (+1 gün cihaz saati toleransı); otomatik silinmeyi atlatmayı engeller
+                    && request.resource.data.expiresAt is timestamp
+                    && request.resource.data.expiresAt <= request.time + duration.value(4, 'd');
+
+      function validQuestionContent(d) {
+        return optionalString(d, 'authorName', 100)
+          && optionalString(d, 'authorPhotoUrl', 2000)
+          && optionalString(d, 'imageUrl', 1000000)
+          && optionalString(d, 'examType', 30)
+          && optionalString(d, 'subject', 50)
+          && optionalString(d, 'topic', 200)
+          && optionalString(d, 'title', 200)
+          && optionalString(d, 'displayTitle', 200)
+          && optionalString(d, 'description', 5000)
+          && optionalString(d, 'mode', 50);
+      }
 
       // Sadece sorunun sahibi soruyu silebilir (veya admin)
-      allow delete: if request.auth != null 
+      allow delete: if request.auth != null
                     && resource.data.authorId == request.auth.uid;
 
+      // Yorum eklenince commentCount +1: aynı batch'te bu soruya yeni bir çözüm/yorum
+      // oluşturulmuş olmalı (lastSolutionId = yeni yorumun kimliği; yorum batch'ten önce
+      // yoktu, sonra var ve yazarı bu kullanıcı)
+      function commentCountIncrement() {
+        let sid = request.resource.data.lastSolutionId;
+        let sPath = /databases/$(database)/documents/questions/$(questionId)/solutions/$(sid);
+        return likeChangedKeys().hasOnly(['commentCount', 'lastSolutionId'])
+          && likeChangedKeys().hasAll(['commentCount', 'lastSolutionId'])
+          && sid is string
+          && !exists(sPath)
+          && existsAfter(sPath)
+          && getAfter(sPath).data.authorId == request.auth.uid
+          && request.resource.data.commentCount == resource.data.get('commentCount', 0) + 1;
+      }
+
       // Güncelleme:
-      // - Sorunun sahibi tüm alanları güncelleyebilir (çözüldü işaretleme, düzenleme vb.)
-      // - DİĞER KULLANICILAR: Beğeni (likeCount, likedBy) ve Yorum Sayısı (commentCount) alanlarını güncelleyebilir!
+      // - Sorunun sahibi içerik alanlarını düzenleyebilir, ama yazar, beğeni ve yorum sayılarına dokunamaz
+      // - Herkes: kendi beğenisini ekleyip çıkarabilir, yorum ekleyince sayacı +1 artırabilir
       allow update: if request.auth != null && (
-        resource.data.authorId == request.auth.uid ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount', 'likedBy']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentCount']) ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount', 'likedBy', 'commentCount'])
+        (resource.data.authorId == request.auth.uid
+          && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'commentCount', 'lastSolutionId',
+                                        'createdAt', 'expiresAt'])
+          && validQuestionContent(request.resource.data)) ||
+        isValidLikeToggle() ||
+        commentCountIncrement()
       );
 
       // Çözümler / Yorumlar alt koleksiyonu
       match /solutions/{solutionId} {
         allow read: if request.auth != null;
-        allow create: if request.auth != null 
-                      && request.resource.data.authorId == request.auth.uid;
-        allow delete: if request.auth != null 
+        allow create: if request.auth != null
+                      && request.resource.data.authorId == request.auth.uid
+                      && request.resource.data.get('likeCount', 0) == 0
+                      && request.resource.data.get('likedBy', []).size() == 0
+                      && request.resource.data.get('questionId', questionId) == questionId
+                      && validSolutionContent(request.resource.data);
+
+        function validSolutionContent(d) {
+          return optionalString(d, 'contentText', 5000)
+            && optionalString(d, 'authorName', 100)
+            && optionalString(d, 'authorPhotoUrl', 2000)
+            && optionalString(d, 'solutionImageUrl', 1000000)
+            && optionalString(d, 'replyToSolutionId', 100)
+            && optionalString(d, 'replyToAuthorName', 100);
+        }
+        allow delete: if request.auth != null
                       && resource.data.authorId == request.auth.uid;
-        // Yorum sahibi güncelleyebilir VEYA diğer öğrenciler yorumu beğenebilir (likeCount, likedBy)
+        // Yorum sahibi içeriği düzenleyebilir (yazar ve beğenilere dokunmadan)
+        // VEYA herkes kendi beğenisini ekleyip çıkarabilir
         allow update: if request.auth != null && (
-          resource.data.authorId == request.auth.uid ||
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likeCount', 'likedBy'])
+          (resource.data.authorId == request.auth.uid
+            && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'questionId', 'createdAt'])
+            && validSolutionContent(request.resource.data)) ||
+          isValidLikeToggle()
         );
       }
     }
 
     // 2. KULLANICI PROFİLLERİ (users)
+    // Herkese açık profil. Hassas alanlar (email, fcmToken) burada TUTULMAZ;
+    // bunlar sadece sahibinin okuyabildiği users/{uid}/private/info belgesindedir.
     match /users/{userId} {
+      // Hassas alanlar profil belgesine yeni değerle yazılamaz (sadece silinebilir)
+      function noSensitiveFieldsWritten() {
+        return !request.resource.data.keys().hasAny(['email', 'fcmToken'])
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['email', 'fcmToken']);
+      }
+
+      function changedKeys() {
+        return request.resource.data.diff(resource.data).affectedKeys();
+      }
+
+      // Kullanıcının kendi başına değiştiremeyeceği alanlar.
+      // Not: Kotlin'deki `isPro` alanı Firestore'a "pro" adıyla yazılır; ikisi de korunur.
+      function protectedKeys() {
+        return ['pro', 'isPro', 'badges', 'solvedCount', 'askedCount',
+                'subjectCounts', 'lastQuestionId', 'createdAt', 'uid', 'followers'];
+      }
+
+      function listBefore(field) { return resource.data.get(field, []).toSet(); }
+      function listAfter(field) { return request.resource.data.get(field, []).toSet(); }
+
+      // Listeye yalnızca isteği yapanın UID'si eklendi (başka hiçbir değişiklik yok)
+      function onlyOwnUidAdded(field) {
+        return listAfter(field).difference(listBefore(field)) == [request.auth.uid].toSet()
+          && listBefore(field).difference(listAfter(field)).size() == 0;
+      }
+      // Listeden yalnızca isteği yapanın UID'si çıkarıldı veya liste hiç değişmedi
+      function onlyOwnUidRemovedOrUnchanged(field) {
+        return listAfter(field).difference(listBefore(field)).size() == 0
+          && listBefore(field).difference(listAfter(field)).difference([request.auth.uid].toSet()).size() == 0;
+      }
+
+      // Başka bir kullanıcının belgesinde yapılabilecek tek değişiklikler:
+      // - Takip et: kendi UID'sini "followers"a ekler (o kişi tarafından engellenmemişse)
+      // - Takibi bırak / engelle: kendi UID'sini "followers" ve/veya "following"den çıkarır
+      function otherUserFollowChange() {
+        return changedKeys().hasOnly(['followers', 'following'])
+          && onlyOwnUidRemovedOrUnchanged('following')
+          && (
+            onlyOwnUidRemovedOrUnchanged('followers') ||
+            (onlyOwnUidAdded('followers')
+              && !(request.auth.uid in resource.data.get('blockedUsers', [])))
+          );
+      }
+
+      // Kullanıcı kendi takipçi listesine kimseyi ekleyemez, sadece çıkarabilir (engelleme)
+      function ownFollowersOnlyShrink() {
+        return listAfter('followers').difference(listBefore('followers')).size() == 0;
+      }
+
+      // Yeni profil: Pro değil, sayaçlar sıfır, sadece başlangıç rozetleri
+      function validNewProfile() {
+        let d = request.resource.data;
+        return d.get('uid', userId) == userId
+          && d.get('pro', false) == false
+          && d.get('isPro', false) == false
+          && d.get('solvedCount', 0) == 0
+          && d.get('askedCount', 0) == 0
+          && d.get('subjectCounts', {}).size() == 0
+          && d.get('followers', []).size() == 0
+          && d.get('badges', []).toSet().difference(['Yeni Tayfa', 'Google Tayfası'].toSet()).size() == 0
+          && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId']);
+      }
+
+      // Normal profil düzenleme: korunan alanlara dokunmaz
+      // ("followers" istisna: sadece küçülebilir, örn. engellenen kişi çıkarılırken)
+      function ownProfileEdit() {
+        return changedKeys().intersection(protectedKeys().toSet())
+                 .difference(['followers'].toSet()).size() == 0
+          && ownFollowersOnlyShrink();
+      }
+
+      // Soru paylaşınca sayaç +1: aynı batch'te yeni bir soru oluşturulmuş olmalı
+      // (lastQuestionId = yeni sorunun kimliği; soru batch'ten önce yoktu, sonra var ve yazarı bu kullanıcı)
+      function askedCountIncrement() {
+        let qid = request.resource.data.lastQuestionId;
+        let qPath = /databases/$(database)/documents/questions/$(qid);
+        let q = getAfter(qPath).data;
+        let oldCounts = resource.data.get('subjectCounts', {});
+        let newCounts = request.resource.data.get('subjectCounts', {});
+        return changedKeys().hasOnly(['askedCount', 'subjectCounts', 'lastQuestionId'])
+          && changedKeys().hasAll(['askedCount', 'lastQuestionId'])
+          && qid is string
+          && !exists(qPath)
+          && existsAfter(qPath)
+          && q.authorId == request.auth.uid
+          && request.resource.data.askedCount == resource.data.get('askedCount', 0) + 1
+          && newCounts.diff(oldCounts).affectedKeys().hasOnly([q.subject])
+          && newCounts.get(q.subject, 0) == oldCounts.get(q.subject, 0) + 1;
+      }
+
+      // Soru silinince sayaç -1 (yalnızca kullanıcının kendi sayacını düşürür, sıfırın altına inemez)
+      function askedCountDecrement() {
+        return changedKeys().hasOnly(['askedCount'])
+          && request.resource.data.askedCount == resource.data.get('askedCount', 0) - 1
+          && request.resource.data.askedCount >= 0;
+      }
+
       allow read: if request.auth != null;
-      allow create, delete: if request.auth != null && request.auth.uid == userId;
-      
-      // Kendi profilini düzenleyebilir VEYA başka bir kullanıcı takip edip çıkartabilir (followers)
-      allow update: if request.auth != null && (
-        request.auth.uid == userId ||
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['followers'])
+      allow create: if request.auth != null && request.auth.uid == userId
+                    && validNewProfile();
+      allow delete: if request.auth != null && request.auth.uid == userId;
+
+      // Kendi profilini düzenleyebilir VEYA başka bir kullanıcı yalnızca kendi UID'sini
+      // takipçi/takip listelerine ekleyip çıkarabilir (takip et / bırak / engelle)
+      allow update: if request.auth != null && noSensitiveFieldsWritten() && (
+        (request.auth.uid == userId
+          && (ownProfileEdit() || askedCountIncrement() || askedCountDecrement())) ||
+        (request.auth.uid != userId && otherUserFollowChange())
       );
 
+      // Sadece sahibinin erişebildiği özel veriler (email, fcmToken)
+      match /private/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == userId;
+      }
+
       // Kullanıcının sohbet kutusu (conversations)
+      // - Sahibi okuyabilir, silebilir, güncelleyebilir (okundu işaretleme vb.)
+      // - Sohbetin diğer katılımcısı, mesaj gönderirken alıcının listesine
+      //   yalnızca kendisini "otherUserId" olarak gösteren kaydı yazabilir.
       match /conversations/{roomId} {
-        allow read, write: if request.auth != null;
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null && (
+          request.auth.uid == userId ||
+          (request.auth.uid in roomId.split('_')
+            && userId in roomId.split('_')
+            && request.resource.data.otherUserId == request.auth.uid
+            && request.resource.data.chatRoomId == roomId)
+        );
       }
     }
 
     // 3. BİLDİRİMLER (notifications)
     match /notifications/{notificationId} {
-      // Herhangi bir kullanıcı beğeni/yorum yapınca bildirim oluşturabilir
-      allow create: if request.auth != null;
-      // Sadece bildirimin sahibi okuyabilir, okundu olarak güncelleyebilir veya silebilir
-      allow read, update, delete: if request.auth != null 
-                                  && resource.data.userId == request.auth.uid;
+      // Kullanıcı yalnızca KENDİ adına, başka bir kullanıcıya bildirim oluşturabilir
+      allow create: if request.auth != null
+                    && request.resource.data.senderId == request.auth.uid
+                    && request.resource.data.userId is string
+                    && request.resource.data.userId != request.auth.uid
+                    && request.resource.data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'NEW_QUESTION']
+                    && request.resource.data.message is string
+                    && request.resource.data.message.size() <= 300
+                    && request.resource.data.get('isRead', false) == false;
+      // Sadece bildirimin sahibi okuyabilir ve silebilir
+      allow read, delete: if request.auth != null
+                          && resource.data.userId == request.auth.uid;
+      // Sahibi sadece okundu bilgisini güncelleyebilir
+      allow update: if request.auth != null
+                    && resource.data.userId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'read']);
     }
 
     // 4. GENEL SOHBET (global_chat)
     match /global_chat/{messageId} {
       allow read: if request.auth != null;
-      allow create: if request.auth != null 
-                    && request.resource.data.senderId == request.auth.uid;
+      allow create: if request.auth != null
+                    && request.resource.data.senderId == request.auth.uid
+                    && requiredString(request.resource.data, 'text', 1, 2000)
+                    && optionalString(request.resource.data, 'senderName', 100)
+                    && optionalString(request.resource.data, 'senderPhotoUrl', 2000);
       allow update, delete: if false;
     }
 
     // 5. ÖZEL MESAJLAŞMA ODALARI (chat_rooms)
+    // Oda kimliği iki katılımcının UID'sinin sıralı birleşimidir: "uidA_uidB"
     match /chat_rooms/{roomId}/messages/{messageId} {
-      allow read, write: if request.auth != null;
+      function isParticipant() {
+        return request.auth != null && request.auth.uid in roomId.split('_');
+      }
+      allow read: if isParticipant();
+      allow create: if isParticipant()
+                    && request.resource.data.senderId == request.auth.uid
+                    && requiredString(request.resource.data, 'text', 1, 5000)
+                    && optionalString(request.resource.data, 'senderName', 100)
+                    && optionalString(request.resource.data, 'senderPhotoUrl', 2000);
+      // 5 günlük otomatik temizlik iki katılımcı tarafından da yapılabildiği için
+      allow delete: if isParticipant();
+      allow update: if false;
     }
 
     // 6. ŞİKAYET VE BİLDİRİMLER (reports)
     match /reports/{reportId} {
-      allow create: if request.auth != null;
+      allow create: if request.auth != null
+                    && request.resource.data.reporterId == request.auth.uid
+                    && request.resource.data.type in ['USER', 'QUESTION', 'SOLUTION']
+                    && requiredString(request.resource.data, 'targetId', 1, 128)
+                    && requiredString(request.resource.data, 'reason', 1, 200)
+                    && optionalString(request.resource.data, 'note', 1000)
+                    && optionalString(request.resource.data, 'questionId', 128);
       allow read, update, delete: if false; // Sadece Firebase Console'dan yönetici görür
     }
   }

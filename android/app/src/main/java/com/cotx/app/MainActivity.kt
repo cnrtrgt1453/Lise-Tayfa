@@ -87,9 +87,9 @@ class MainActivity : ComponentActivity() {
                 val token = task.result
                 val currentUid = FirebaseAuth.getInstance().currentUser?.uid
                 if (!currentUid.isNullOrEmpty() && !token.isNullOrEmpty()) {
-                    FirebaseFirestore.getInstance().collection("users")
-                        .document(currentUid)
-                        .update("fcmToken", token)
+                    com.cotx.app.data.repository.UserPrivateDataStore.saveFcmToken(
+                        FirebaseFirestore.getInstance(), currentUid, token
+                    )
                 }
             }
         }

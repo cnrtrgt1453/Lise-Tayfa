@@ -126,9 +126,7 @@ class NotificationRepository(
      */
     suspend fun updateFcmToken(userId: String, token: String): Result<Unit> = runCatching {
         if (userId.isEmpty() || token.isEmpty()) return@runCatching
-        firestore.collection("users").document(userId)
-            .update("fcmToken", token)
-            .await()
+        UserPrivateDataStore.saveFcmToken(firestore, userId, token).await()
         Unit
     }
 }

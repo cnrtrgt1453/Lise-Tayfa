@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.AuthRepository
+import com.cotx.app.util.AuthErrorReporting
 import com.cotx.app.util.DebugErrorInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,7 +17,7 @@ sealed interface AuthUiState {
     object Loading : AuthUiState
     data class Success(val user: User) : AuthUiState
     /**
-     * @param debugInfo GEÇİCİ: dolu olduğunda ekranda ham hata pop-up'ı (tam exception
+     * @param debugInfo Yalnızca debug derlemede dolu gelir (bkz. AuthErrorReporting); dolu olduğunda ekranda ham hata pop-up'ı (tam exception
      *   sınıf adı + mesaj + stack trace kopyalama) gösterilir. Yayından önce kaldırın.
      */
     data class Error(val message: String, val debugInfo: DebugErrorInfo? = null) : AuthUiState
@@ -75,9 +76,12 @@ class AuthViewModel(
                     _uiState.value = AuthUiState.Success(user)
                 }
                 .onFailure { error ->
-                    val debugInfo = DebugErrorInfo.from(error, context)
-                    Log.e("AuthViewModel", debugInfo.fullLogcatText)
-                    _uiState.value = AuthUiState.Error(debugInfo.message, debugInfo)
+                    val debugInfo = AuthErrorReporting.debugInfoOrNull(error, context)
+                    debugInfo?.let { Log.e("AuthViewModel", it.fullLogcatText) }
+                    _uiState.value = AuthUiState.Error(
+                        AuthErrorReporting.userMessage(error, AuthErrorReporting.GENERIC_GOOGLE_LOGIN_ERROR),
+                        debugInfo
+                    )
                 }
         }
     }
