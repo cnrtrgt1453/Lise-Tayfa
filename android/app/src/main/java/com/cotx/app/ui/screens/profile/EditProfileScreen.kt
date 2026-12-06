@@ -2,6 +2,7 @@ package com.cotx.app.ui.screens.profile
 
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -112,7 +113,7 @@ fun EditProfileScreen(
     val examTypes = listOf("TYT/AYT", "LGS")
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri: Uri? ->
         selectedImageUri = uri
     }
@@ -143,7 +144,11 @@ fun EditProfileScreen(
                     .size(96.dp)
                     .clip(CircleShape)
                     .background(PrimaryPurple.copy(alpha = 0.2f))
-                    .clickable { imagePickerLauncher.launch("image/*") },
+                    .clickable {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 if (selectedImageUri != null) {
