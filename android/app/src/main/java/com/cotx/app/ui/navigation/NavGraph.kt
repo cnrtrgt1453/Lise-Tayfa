@@ -3,6 +3,8 @@ package com.cotx.app.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -25,6 +27,11 @@ import com.cotx.app.ui.screens.question.AddQuestionScreen
 import com.cotx.app.ui.screens.question.LikedUsersScreen
 import com.cotx.app.ui.screens.question.QuestionDetailScreen
 import com.cotx.app.ui.screens.report.ReportUserScreen
+import com.cotx.app.ui.screens.role.RoleSelectionScreen
+import com.cotx.app.ui.screens.teacher.TeacherPanelScreen
+import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
+import com.cotx.app.ui.components.LocalTeacherNav
+import com.cotx.app.ui.components.TeacherNavState
 import com.cotx.app.viewmodel.AddQuestionViewModel
 import com.cotx.app.viewmodel.AuthViewModel
 import com.cotx.app.viewmodel.ChatViewModel
@@ -61,8 +68,49 @@ fun CotxNavGraph(
         }
     }
 
-    val startDestination = if (currentUser != null) Screen.Feed.route else Screen.Login.route
+    // Girişten sonra gidilecek ana ekran: rol seçilmediyse seçim ekranı, öğretmense Panel, öğrenciyse akış
+    fun homeRouteFor(user: User?): String = when {
+        user == null -> Screen.Login.route
+        user.role.isEmpty() -> Screen.RoleSelection.route
+        user.isTeacher -> Screen.TeacherPanel.route
+        else -> Screen.Feed.route
+    }
 
+    fun navigateHomeClearingStack() {
+        navController.navigate(homeRouteFor(authViewModel.currentUser.value)) {
+            popUpTo(0) { inclusive = true }
+        }
+    }
+
+    // Rolü olmayan (yeni veya eski sürümden gelen) kullanıcıyı bir kez rol seçimine yönlendir
+    androidx.compose.runtime.LaunchedEffect(currentUser?.uid, currentUser?.role) {
+        val user = currentUser ?: return@LaunchedEffect
+        if (user.role.isEmpty()) {
+            val route = navController.currentDestination?.route
+            if (route != Screen.RoleSelection.route && route != Screen.TeacherOnboarding.route) {
+                navController.navigate(Screen.RoleSelection.route) {
+                    popUpTo(0) { inclusive = true }
+                }
+            }
+        }
+    }
+
+    val startDestination = homeRouteFor(currentUser)
+
+    val isTeacher = currentUser?.isTeacher == true
+    val teacherNavState = androidx.compose.runtime.remember(isTeacher) {
+        TeacherNavState(
+            isTeacher = isTeacher,
+            onOpenPanel = {
+                navController.navigate(Screen.TeacherPanel.route) {
+                    popUpTo(Screen.TeacherPanel.route) { inclusive = true }
+                    launchSingleTop = true
+                }
+            }
+        )
+    }
+
+    androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
     NavHost(
         navController = navController,
         startDestination = startDestination
@@ -70,11 +118,7 @@ fun CotxNavGraph(
         composable(Screen.Login.route) {
             LoginScreen(
                 viewModel = authViewModel,
-                onLoginSuccess = {
-                    navController.navigate(Screen.Feed.route) {
-                        popUpTo(Screen.Login.route) { inclusive = true }
-                    }
-                },
+                onLoginSuccess = { navigateHomeClearingStack() },
                 onNavigateToRegister = {
                     navController.navigate(Screen.Register.route)
                 }
@@ -84,11 +128,7 @@ fun CotxNavGraph(
         composable(Screen.Register.route) {
             RegisterScreen(
                 viewModel = authViewModel,
-                onRegisterSuccess = {
-                    navController.navigate(Screen.Feed.route) {
-                        popUpTo(Screen.Register.route) { inclusive = true }
-                    }
-                },
+                onRegisterSuccess = { navigateHomeClearingStack() },
                 onNavigateToLogin = {
                     navController.navigate(Screen.Login.route)
                 }
@@ -101,6 +141,10 @@ fun CotxNavGraph(
                 if (user.uid.isNotEmpty()) {
                     notificationViewModel.loadNotifications(user.uid)
                 }
+            }
+            // Öğretmenlerde "Anasayfa" (takip edilenler) yerine Panel var; akış her zaman Keşfet'te açılır
+            androidx.compose.runtime.LaunchedEffect(user.isTeacher) {
+                if (user.isTeacher) feedViewModel.selectTab(FeedTab.EXPLORE)
             }
 
             FeedScreen(
@@ -446,6 +490,131 @@ fun CotxNavGraph(
             )
         }
 
+        composable(Screen.RoleSelection.route) {
+            RoleSelectionScreen(
+                onStudentSelected = { onError ->
+                    authViewModel.chooseStudentRole(
+                        onSuccess = { navigateHomeClearingStack() },
+                        onError = onError
+                    )
+                },
+                onTeacherSelected = {
+                    navController.navigate(Screen.TeacherOnboarding.route)
+                },
+                onLogout = {
+                    authViewModel.logout()
+                    navController.navigate(Screen.Login.route) {
+                        popUpTo(0) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(Screen.TeacherOnboarding.route) {
+            val user = currentUser ?: return@composable
+            TeacherProfileFormScreen(
+                user = user,
+                isOnboarding = true,
+                hasExistingDocument = false,
+                onSave = { data, onResult ->
+                    authViewModel.saveTeacherProfile(
+                        context = context,
+                        university = data.university,
+                        department = data.department,
+                        subjects = data.subjects,
+                        examTypes = data.examTypes,
+                        publicSchedule = data.publicSchedule,
+                        documentUri = data.documentUri,
+                        displayName = data.displayName,
+                        about = data.about,
+                        socialLinks = data.socialLinks,
+                        photoUri = data.photoUri,
+                        onSuccess = {
+                            onResult(null)
+                            navigateHomeClearingStack()
+                        },
+                        onError = { message -> onResult(message) }
+                    )
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.TeacherProfileEdit.route) {
+            val user = currentUser ?: return@composable
+            val hasDocument by androidx.compose.runtime.produceState<Boolean?>(initialValue = null, user.uid) {
+                value = authViewModel.hasTeacherDocument()
+            }
+            val loadedHasDocument = hasDocument
+            if (loadedHasDocument == null) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator()
+                }
+            } else {
+                TeacherProfileFormScreen(
+                    user = user,
+                    isOnboarding = false,
+                    hasExistingDocument = loadedHasDocument,
+                    onSave = { data, onResult ->
+                        authViewModel.saveTeacherProfile(
+                            context = context,
+                            university = data.university,
+                            department = data.department,
+                            subjects = data.subjects,
+                            examTypes = data.examTypes,
+                            publicSchedule = data.publicSchedule,
+                            documentUri = data.documentUri,
+                            displayName = data.displayName,
+                            about = data.about,
+                            socialLinks = data.socialLinks,
+                            photoUri = data.photoUri,
+                            onSuccess = {
+                                onResult(null)
+                                navController.popBackStack()
+                            },
+                            onError = { message -> onResult(message) }
+                        )
+                    },
+                    onNavigateBack = { navController.popBackStack() }
+                )
+            }
+        }
+
+        composable(Screen.TeacherPanel.route) {
+            val user = currentUser ?: return@composable
+            var refreshKey by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+            val hasDocument by androidx.compose.runtime.produceState<Boolean?>(initialValue = null, user.uid, refreshKey) {
+                value = authViewModel.hasTeacherDocument()
+            }
+            TeacherPanelScreen(
+                user = user,
+                hasDocument = hasDocument,
+                unreadNotificationCount = unreadNotificationCount,
+                unreadMessageCount = unreadMessageCount,
+                onRefreshStatus = {
+                    authViewModel.refreshCurrentUser()
+                    refreshKey++
+                },
+                onEditTeacherInfo = { navController.navigate(Screen.TeacherProfileEdit.route) },
+                onNavigateToExplore = {
+                    feedViewModel.selectTab(FeedTab.EXPLORE)
+                    navController.navigate(Screen.Feed.route)
+                },
+                onNavigateToDMList = {
+                    if (user.uid.isNotEmpty()) chatViewModel.markAllConversationsAsRead(user.uid)
+                    navController.navigate(Screen.Messages.route)
+                },
+                onNavigateToNotifications = {
+                    if (user.uid.isNotEmpty()) notificationViewModel.markAllAsRead(user.uid)
+                    navController.navigate(Screen.Notifications.route)
+                },
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) }
+            )
+        }
+
         composable(Screen.BlockedUsers.route) {
             val myUserId = currentUser?.uid ?: ""
             BlockedUsersScreen(
@@ -456,5 +625,6 @@ fun CotxNavGraph(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+    }
     }
 }

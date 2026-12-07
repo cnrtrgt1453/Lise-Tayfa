@@ -101,6 +101,104 @@ class AuthRepository(
         firestore.collection("users").document(uid).update("examType", examType).await()
     }
 
+    /** Öğrenci rolünü seçer. Rol bir kez seçilir, sonra değiştirilemez (firestore.rules). */
+    suspend fun setStudentRole(uid: String): Result<Unit> = runCatching {
+        firestore.collection("users").document(uid).update("role", User.ROLE_STUDENT).await()
+    }
+
+    /**
+     * Öğretmen başvurusu veya öğretmen bilgilerinin güncellenmesi.
+     * - Belge fotoğrafı (diploma vb.) yalnızca sahibinin okuyabildiği
+     *   users/{uid}/private/teacherDocument belgesine Base64 olarak yazılır; yönetici Console'dan inceler.
+     * - Rol henüz seçilmediyse "teacher" olarak ayarlanır.
+     * - teacherVerified alanına dokunulmaz; onu yalnızca yönetici değiştirebilir.
+     */
+    suspend fun saveTeacherProfile(
+        context: android.content.Context,
+        uid: String,
+        university: String,
+        department: String,
+        subjects: List<String>,
+        examTypes: List<String>,
+        publicSchedule: Boolean,
+        documentUri: android.net.Uri?,
+        setRole: Boolean,
+        displayName: String,
+        about: String,
+        socialLinks: Map<String, String>,
+        photoUri: android.net.Uri?
+    ): Result<User> = runCatching {
+        if (documentUri != null) {
+            val dataUrl = encodeDocumentImage(context, documentUri)
+                ?: throw Exception("Belge fotoğrafı okunamadı. Lütfen başka bir fotoğraf seç.")
+            firestore.collection("users").document(uid)
+                .collection("private").document(TEACHER_DOCUMENT_DOC)
+                .set(
+                    mapOf(
+                        "imageData" to dataUrl,
+                        "submittedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+        }
+
+        val updates = mutableMapOf<String, Any>(
+            "teacherUniversity" to university.trim(),
+            "teacherDepartment" to department.trim(),
+            "teacherSubjects" to subjects,
+            "teacherExamTypes" to examTypes,
+            "publicSchedule" to publicSchedule,
+            "displayName" to displayName.trim(),
+            "teacherAbout" to about.trim(),
+            "socialLinks" to socialLinks,
+            // Keşfet akışı ve soru ekleme ekranı bir sınav türü bekliyor; öğretmenin ilk seçtiği sınav kullanılır
+            "examType" to (examTypes.firstOrNull() ?: com.cotx.app.util.ExamSubjectHelper.EXAM_YKS),
+            "field" to "Öğretmen"
+        )
+        if (setRole) {
+            updates["role"] = User.ROLE_TEACHER
+        }
+        photoUri?.let { uploadProfilePhoto(context, uid, it) }?.let { updates["photoUrl"] = it }
+        firestore.collection("users").document(uid).update(updates).await()
+
+        val updatedDoc = firestore.collection("users").document(uid).get().await()
+        updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
+    }
+
+    /** Öğretmenin onay için belge yükleyip yüklemediği */
+    suspend fun hasTeacherDocument(uid: String): Result<Boolean> = runCatching {
+        firestore.collection("users").document(uid)
+            .collection("private").document(TEACHER_DOCUMENT_DOC)
+            .get().await()
+            .exists()
+    }
+
+    /**
+     * Belge fotoğrafını Firestore'un 1 MiB belge sınırına sığacak şekilde sıkıştırır.
+     * Okunabilirlik için önce yüksek çözünürlük denenir, sığmazsa küçültülür.
+     */
+    private fun encodeDocumentImage(context: android.content.Context, uri: android.net.Uri): String? {
+        val attempts = listOf(
+            Triple(1600, 2200, 75),
+            Triple(1280, 1800, 65),
+            Triple(1000, 1400, 55)
+        )
+        for ((maxW, maxH, quality) in attempts) {
+            val bytes = com.cotx.app.util.ImageCompressor.compressUriToWebp(context, uri, maxW, maxH, quality)
+            if (bytes.isEmpty()) return null
+            val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+            if (base64.length <= MAX_DOCUMENT_BASE64_LENGTH) {
+                return "data:image/jpeg;base64,$base64"
+            }
+        }
+        throw Exception("Belge fotoğrafı çok büyük. Lütfen daha yakından ve net bir fotoğraf seç.")
+    }
+
+    companion object {
+        const val TEACHER_DOCUMENT_DOC = "teacherDocument"
+        // 1 MiB belge sınırının altında kalmak için (diğer alanlara pay bırakılır)
+        private const val MAX_DOCUMENT_BASE64_LENGTH = 900_000
+    }
+
     suspend fun updateUserProfile(
         context: android.content.Context,
         uid: String,
@@ -113,8 +211,38 @@ class AuthRepository(
         visibleBadges: List<String> = emptyList(),
         imageUri: android.net.Uri? = null
     ): Result<User> = runCatching {
+        val photoUrl: String? = imageUri?.let { uploadProfilePhoto(context, uid, it) }
+
+        val updates = mutableMapOf<String, Any>(
+            "displayName" to displayName,
+            "bio" to bio,
+            "field" to field,
+            "examType" to examType,
+            "targetUniversity" to targetUniversity,
+            "targetMajor" to targetMajor,
+            "visibleBadges" to visibleBadges
+        )
+        if (photoUrl != null) {
+            updates["photoUrl"] = photoUrl
+        }
+
+        firestore.collection("users").document(uid).update(updates).await()
+
+        val updatedDoc = firestore.collection("users").document(uid).get().await()
+        updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
+    }
+
+    /**
+     * Profil fotoğrafını Storage'a yükler; Storage kullanılamazsa Base64 data URL döner.
+     * Fotoğraf okunamazsa null döner.
+     */
+    private suspend fun uploadProfilePhoto(
+        context: android.content.Context,
+        uid: String,
+        imageUri: android.net.Uri
+    ): String? {
         var photoUrl: String? = null
-        if (imageUri != null) {
+        run {
             val imageBytes = com.cotx.app.util.ImageCompressor.compressUriToWebp(context, imageUri)
             if (imageBytes.isNotEmpty()) {
                 val metadata = com.google.firebase.storage.StorageMetadata.Builder()
@@ -167,24 +295,7 @@ class AuthRepository(
                 }
             }
         }
-
-        val updates = mutableMapOf<String, Any>(
-            "displayName" to displayName,
-            "bio" to bio,
-            "field" to field,
-            "examType" to examType,
-            "targetUniversity" to targetUniversity,
-            "targetMajor" to targetMajor,
-            "visibleBadges" to visibleBadges
-        )
-        if (photoUrl != null) {
-            updates["photoUrl"] = photoUrl
-        }
-
-        firestore.collection("users").document(uid).update(updates).await()
-
-        val updatedDoc = firestore.collection("users").document(uid).get().await()
-        updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
+        return photoUrl
     }
 
     suspend fun deleteUserAccount(uid: String): Result<Unit> = runCatching {

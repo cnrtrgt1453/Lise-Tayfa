@@ -6,8 +6,10 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.SpaceDashboard
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.cotx.app.ui.theme.PrimaryPurple
@@ -21,6 +23,17 @@ enum class CotxBottomTab {
     PROFILE
 }
 
+/**
+ * Öğretmen hesaplarında alt menünün "Anasayfa" yuvası "Panel" olur.
+ * Her ekrana ayrı parametre geçirmemek için NavGraph bunu CompositionLocal ile sağlar.
+ */
+data class TeacherNavState(
+    val isTeacher: Boolean = false,
+    val onOpenPanel: () -> Unit = {}
+)
+
+val LocalTeacherNav = staticCompositionLocalOf { TeacherNavState() }
+
 @Composable
 fun CotxBottomBar(
     currentTab: CotxBottomTab,
@@ -32,12 +45,26 @@ fun CotxBottomBar(
         containerColor = MaterialTheme.colorScheme.surface,
         tonalElevation = 8.dp
     ) {
-        // 1. En Sol: Anasayfa (Takip Edilenler)
+        val teacherNav = LocalTeacherNav.current
+
+        // 1. En Sol: Anasayfa (Takip Edilenler) — öğretmenlerde Panel
         NavigationBarItem(
             selected = currentTab == CotxBottomTab.HOME,
-            onClick = { onTabSelected(CotxBottomTab.HOME) },
-            icon = { Icon(Icons.Default.Home, contentDescription = "Anasayfa") },
-            label = { Text("Anasayfa") },
+            onClick = {
+                if (teacherNav.isTeacher) {
+                    if (currentTab != CotxBottomTab.HOME) teacherNav.onOpenPanel()
+                } else {
+                    onTabSelected(CotxBottomTab.HOME)
+                }
+            },
+            icon = {
+                if (teacherNav.isTeacher) {
+                    Icon(Icons.Default.SpaceDashboard, contentDescription = "Panel")
+                } else {
+                    Icon(Icons.Default.Home, contentDescription = "Anasayfa")
+                }
+            },
+            label = { Text(if (teacherNav.isTeacher) "Panel" else "Anasayfa") },
             colors = NavigationBarItemDefaults.colors(
                 selectedIconColor = PrimaryPurple,
                 selectedTextColor = PrimaryPurple,

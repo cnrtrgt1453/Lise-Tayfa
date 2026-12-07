@@ -315,7 +315,32 @@ fun ProfileScreen(
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
 
-                    if (displayedUser.field.isNotEmpty()) {
+                    if (displayedUser.isTeacher) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SecondaryOrange.copy(alpha = 0.15f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "👩‍🏫 Öğretmen",
+                                    style = MaterialTheme.typography.labelLarge.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                )
+                                if (displayedUser.teacherVerified) {
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        Icons.Default.Verified,
+                                        contentDescription = "Onaylı öğretmen",
+                                        tint = com.cotx.app.ui.theme.AccentTeal,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    } else if (displayedUser.field.isNotEmpty()) {
                         Text(
                             text = displayedUser.field,
                             style = MaterialTheme.typography.bodyMedium,
@@ -453,8 +478,65 @@ fun ProfileScreen(
                 }
             }
 
+            // 2a. Öğretmen bilgileri (mezuniyet, sınavlar, branşlar)
+            if (displayedUser.isTeacher) {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(containerColor = SecondaryOrange.copy(alpha = 0.1f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.School, contentDescription = null, tint = SecondaryOrange)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Öğretmen Bilgileri",
+                                    style = MaterialTheme.typography.titleSmall.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            val graduation = listOf(displayedUser.teacherUniversity, displayedUser.teacherDepartment)
+                                .filter { it.isNotEmpty() }.joinToString(" - ")
+                            if (graduation.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "🎓 $graduation",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+                            if (displayedUser.teacherExamTypes.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Sınavlar: " + displayedUser.teacherExamTypes.joinToString(", ") {
+                                        com.cotx.app.util.ExamSubjectHelper.displayName(it)
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                            if (displayedUser.teacherSubjects.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "Branşlar: " + displayedUser.teacherSubjects.joinToString(", "),
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 2b. Öğretmen önyazısı ve sosyal medya bağlantıları
+            if (displayedUser.isTeacher && (displayedUser.teacherAbout.isNotEmpty() || displayedUser.socialLinks.isNotEmpty())) {
+                item {
+                    TeacherAboutCard(
+                        about = displayedUser.teacherAbout,
+                        socialLinks = displayedUser.socialLinks
+                    )
+                }
+            }
+
             // 2. Target Box
-            if (displayedUser.targetUniversity.isNotEmpty() || displayedUser.targetMajor.isNotEmpty()) {
+            if (!displayedUser.isTeacher && (displayedUser.targetUniversity.isNotEmpty() || displayedUser.targetMajor.isNotEmpty())) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -466,7 +548,11 @@ fun ProfileScreen(
                                 Icon(Icons.Default.Star, contentDescription = "Hedef", tint = SecondaryOrange)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (displayedUser.examType == "LGS") "Hedef Lise" else "Sınav / Üniversite Hedefi",
+                                    text = when (displayedUser.examType) {
+                                        "LGS" -> "Hedef Lise"
+                                        "KPSS" -> "KPSS Hedefi"
+                                        else -> "Sınav / Üniversite Hedefi"
+                                    },
                                     style = MaterialTheme.typography.titleSmall.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
                                 )
                             }
@@ -658,3 +744,48 @@ fun ProfileScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TeacherAboutCard(about: String, socialLinks: Map<String, String>) {
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            if (about.isNotEmpty()) {
+                Text(
+                    text = "Hakkımda",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = about, style = MaterialTheme.typography.bodyMedium)
+            }
+            // Yalnızca tanınan platformlar ve doğrulanmış https bağlantıları gösterilir
+            val links = com.cotx.app.util.SocialLinks.Platform.values().mapNotNull { platform ->
+                val url = socialLinks[platform.key]
+                if (url != null && url.startsWith("https://")) platform to url else null
+            }
+            if (links.isNotEmpty()) {
+                if (about.isNotEmpty()) Spacer(modifier = Modifier.height(10.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    links.forEach { (platform, url) ->
+                        AssistChip(
+                            onClick = { runCatching { uriHandler.openUri(url) } },
+                            label = {
+                                Text(
+                                    "${platform.label} ${com.cotx.app.util.SocialLinks.displayHandle(url)}",
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            },
+                            leadingIcon = {
+                                Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp), tint = PrimaryPurple)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

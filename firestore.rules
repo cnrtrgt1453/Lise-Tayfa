@@ -144,7 +144,41 @@ service cloud.firestore {
       // Not: Kotlin'deki `isPro` alanı Firestore'a "pro" adıyla yazılır; ikisi de korunur.
       function protectedKeys() {
         return ['pro', 'isPro', 'badges', 'solvedCount', 'askedCount',
-                'subjectCounts', 'lastQuestionId', 'createdAt', 'uid', 'followers'];
+                'subjectCounts', 'lastQuestionId', 'createdAt', 'uid', 'followers',
+                'teacherVerified'];  // Öğretmen onayı yalnızca Firebase Console'dan (yönetici) verilir
+      }
+
+      // Rol ("student" / "teacher") yalnızca bir kez, boşken seçilebilir; sonra değiştirilemez
+      function validRoleChange() {
+        return !changedKeys().hasAny(['role'])
+          || (resource.data.get('role', '') == ''
+              && request.resource.data.role in ['student', 'teacher']);
+      }
+
+      // Öğretmen profil alanlarının boyut sınırları
+      function validTeacherFields(d) {
+        return optionalString(d, 'teacherUniversity', 100)
+          && optionalString(d, 'teacherDepartment', 100)
+          && (!d.keys().hasAny(['teacherSubjects']) || (d.teacherSubjects is list && d.teacherSubjects.size() <= 30))
+          && (!d.keys().hasAny(['teacherExamTypes']) || (d.teacherExamTypes is list && d.teacherExamTypes.size() <= 5))
+          && (!d.keys().hasAny(['publicSchedule']) || d.publicSchedule is bool)
+          && optionalString(d, 'teacherAbout', 1000)
+          && validSocialLinks(d);
+      }
+
+      // Sosyal medya: yalnızca 4 platform; her bağlantı o platformun kendi alan adına giden https adresi olmalı
+      function socialLinkOk(links, key, pattern) {
+        return !links.keys().hasAny([key])
+          || (links[key] is string && links[key].size() <= 200 && links[key].matches(pattern));
+      }
+      function validSocialLinks(d) {
+        let links = d.get('socialLinks', {});
+        return links is map
+          && links.keys().hasOnly(['youtube', 'instagram', 'tiktok', 'x'])
+          && socialLinkOk(links, 'youtube', '^https://(www[.]youtube[.]com|youtu[.]be)/[^ ]+$')
+          && socialLinkOk(links, 'instagram', '^https://www[.]instagram[.]com/[^ ]+$')
+          && socialLinkOk(links, 'tiktok', '^https://www[.]tiktok[.]com/[^ ]+$')
+          && socialLinkOk(links, 'x', '^https://x[.]com/[^ ]+$');
       }
 
       function listBefore(field) { return resource.data.get(field, []).toSet(); }
@@ -190,6 +224,8 @@ service cloud.firestore {
           && d.get('subjectCounts', {}).size() == 0
           && d.get('followers', []).size() == 0
           && d.get('badges', []).toSet().difference(['Yeni Tayfa', 'Google Tayfası'].toSet()).size() == 0
+          && d.get('role', '') in ['', 'student', 'teacher']
+          && d.get('teacherVerified', false) == false
           && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId']);
       }
 
@@ -198,7 +234,9 @@ service cloud.firestore {
       function ownProfileEdit() {
         return changedKeys().intersection(protectedKeys().toSet())
                  .difference(['followers'].toSet()).size() == 0
-          && ownFollowersOnlyShrink();
+          && ownFollowersOnlyShrink()
+          && validRoleChange()
+          && validTeacherFields(request.resource.data);
       }
 
       // Soru paylaşınca sayaç +1: aynı batch'te yeni bir soru oluşturulmuş olmalı
@@ -240,7 +278,7 @@ service cloud.firestore {
         (request.auth.uid != userId && otherUserFollowChange())
       );
 
-      // Sadece sahibinin erişebildiği özel veriler (email, fcmToken)
+      // Sadece sahibinin erişebildiği özel veriler (email, fcmToken, öğretmen onay belgesi "teacherDocument")
       match /private/{docId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
       }

@@ -1,0 +1,185 @@
+package com.cotx.app.ui.screens.teacher
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Payments
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.cotx.app.data.model.User
+import com.cotx.app.ui.components.CotxBottomBar
+import com.cotx.app.ui.components.CotxBottomTab
+import com.cotx.app.ui.theme.AccentTeal
+import com.cotx.app.ui.theme.PrimaryPurple
+import com.cotx.app.ui.theme.SecondaryOrange
+import com.cotx.app.util.ExamSubjectHelper
+
+/**
+ * Öğretmenin ana ekranı. Aşama 1'de onay durumu ve öğretmen bilgilerini gösterir;
+ * öğrenciler, takvim ve kazanç bölümleri sonraki aşamalarda doldurulur.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TeacherPanelScreen(
+    user: User,
+    hasDocument: Boolean?,
+    unreadNotificationCount: Int,
+    unreadMessageCount: Int,
+    onRefreshStatus: () -> Unit,
+    onEditTeacherInfo: () -> Unit,
+    onNavigateToExplore: () -> Unit,
+    onNavigateToDMList: () -> Unit,
+    onNavigateToNotifications: () -> Unit,
+    onNavigateToProfile: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Öğretmen Paneli", fontWeight = FontWeight.Black, color = PrimaryPurple) },
+                actions = {
+                    IconButton(onClick = onRefreshStatus) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Yenile")
+                    }
+                }
+            )
+        },
+        bottomBar = {
+            CotxBottomBar(
+                currentTab = CotxBottomTab.HOME,
+                unreadNotificationCount = unreadNotificationCount,
+                unreadMessageCount = unreadMessageCount,
+                onTabSelected = { tab ->
+                    when (tab) {
+                        CotxBottomTab.EXPLORE -> onNavigateToExplore()
+                        CotxBottomTab.HOME -> {}
+                        CotxBottomTab.MESSAGES -> onNavigateToDMList()
+                        CotxBottomTab.NOTIFICATIONS -> onNavigateToNotifications()
+                        CotxBottomTab.PROFILE -> onNavigateToProfile()
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            VerificationCard(user = user, hasDocument = hasDocument, onEditTeacherInfo = onEditTeacherInfo)
+
+            // Öğretmen bilgileri özeti
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Öğretmen Bilgilerim", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                        TextButton(onClick = onEditTeacherInfo) {
+                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Düzenle")
+                        }
+                    }
+                    InfoLine("Üniversite", user.teacherUniversity)
+                    InfoLine("Bölüm", user.teacherDepartment)
+                    InfoLine("Sınavlar", user.teacherExamTypes.joinToString(", ") { ExamSubjectHelper.displayName(it) })
+                    InfoLine("Branşlar", user.teacherSubjects.joinToString(", "))
+                    InfoLine("Takvim", if (user.publicSchedule) "Herkese açık" else "Gizli")
+                }
+            }
+
+            Text("Yakında", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            ComingSoonRow(Icons.Default.Groups, "Öğrencilerim", "Özel ders verdiğin öğrenciler ve ders programları")
+            ComingSoonRow(Icons.Default.CalendarMonth, "Haftalık takvim", "Hangi gün, hangi saatte dersin var")
+            ComingSoonRow(Icons.Default.Payments, "Aylık kazanç", "Yaptığın derslere göre bu ayki kazancın")
+        }
+    }
+}
+
+@Composable
+private fun VerificationCard(user: User, hasDocument: Boolean?, onEditTeacherInfo: () -> Unit) {
+    val (icon, color, title, body) = when {
+        user.teacherVerified -> Quad(
+            Icons.Default.Verified, AccentTeal,
+            "Hesabın onaylandı",
+            "Özel ders taleplerini görebilir ve öğrencilere teklif gönderebilirsin."
+        )
+        hasDocument == false -> Quad(
+            Icons.Default.Warning, MaterialTheme.colorScheme.error,
+            "Belge eksik",
+            "Hesabının onaylanması için diploma veya öğretmenlik belgeni yüklemelisin."
+        )
+        else -> Quad(
+            Icons.Default.HourglassTop, SecondaryOrange,
+            "Belgen inceleniyor",
+            "Onaylandığında özel ders taleplerini görmeye başlayacaksın. Bu sırada Keşfet'te soruları yanıtlayabilirsin."
+        )
+    }
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.12f))
+    ) {
+        Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.Top) {
+            Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(28.dp))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold, color = color)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(body, style = MaterialTheme.typography.bodyMedium)
+                if (!user.teacherVerified && hasDocument == false) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Button(
+                        onClick = onEditTeacherInfo,
+                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                        shape = RoundedCornerShape(10.dp)
+                    ) { Text("Belge yükle") }
+                }
+            }
+        }
+    }
+}
+
+private data class Quad(val icon: ImageVector, val color: Color, val title: String, val body: String)
+
+@Composable
+private fun InfoLine(label: String, value: String) {
+    Row(modifier = Modifier.padding(vertical = 3.dp)) {
+        Text(
+            "$label: ",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(value.ifEmpty { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun ComingSoonRow(icon: ImageVector, title: String, subtitle: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(title, fontWeight = FontWeight.SemiBold)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}

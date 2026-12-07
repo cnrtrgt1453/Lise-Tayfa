@@ -132,6 +132,74 @@ class AuthViewModel(
         }
     }
 
+    fun chooseStudentRole(onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        val uid = _currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            repository.setStudentRole(uid).onSuccess {
+                val updatedUser = _currentUser.value?.copy(role = User.ROLE_STUDENT)
+                _currentUser.value = updatedUser
+                if (updatedUser != null) _uiState.value = AuthUiState.Success(updatedUser)
+                onSuccess()
+            }.onFailure { error ->
+                Log.e("AuthViewModel", "chooseStudentRole failed", error)
+                onError(error.localizedMessage ?: "Seçim kaydedilemedi. Lütfen tekrar dene.")
+            }
+        }
+    }
+
+    /**
+     * Öğretmen başvurusu (rol henüz seçilmediyse) veya öğretmen bilgilerinin düzenlenmesi.
+     */
+    fun saveTeacherProfile(
+        context: android.content.Context,
+        university: String,
+        department: String,
+        subjects: List<String>,
+        examTypes: List<String>,
+        publicSchedule: Boolean,
+        documentUri: android.net.Uri?,
+        displayName: String,
+        about: String,
+        socialLinks: Map<String, String>,
+        photoUri: android.net.Uri?,
+        onSuccess: () -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val current = _currentUser.value ?: return
+        viewModelScope.launch {
+            repository.saveTeacherProfile(
+                context = context,
+                uid = current.uid,
+                university = university,
+                department = department,
+                subjects = subjects,
+                examTypes = examTypes,
+                publicSchedule = publicSchedule,
+                documentUri = documentUri,
+                setRole = current.role.isEmpty(),
+                displayName = displayName,
+                about = about,
+                socialLinks = socialLinks,
+                photoUri = photoUri
+            ).onSuccess { updatedUser ->
+                _currentUser.value = updatedUser
+                _uiState.value = AuthUiState.Success(updatedUser)
+                onSuccess()
+            }.onFailure { error ->
+                Log.e("AuthViewModel", "saveTeacherProfile failed", error)
+                onError(error.localizedMessage ?: "Bilgiler kaydedilemedi. Lütfen tekrar dene.")
+            }
+        }
+    }
+
+    suspend fun hasTeacherDocument(): Boolean {
+        val uid = _currentUser.value?.uid ?: return false
+        return repository.hasTeacherDocument(uid).getOrDefault(false)
+    }
+
+    /** Onay durumunu (teacherVerified) yeniden okumak için profili tazeler */
+    fun refreshCurrentUser() = checkCurrentUser()
+
     fun updateProfile(
         context: android.content.Context,
         displayName: String,

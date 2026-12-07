@@ -189,7 +189,9 @@ fun EditProfileScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Hazırlanılan Sınav Türü Seçimi (TYT/AYT - LGS)
+            // Öğretmenlerde sınav/alan/hedef alanları yok; onlar "Öğretmen Bilgilerim" ekranından düzenlenir
+            if (!user.isTeacher) {
+            // Hazırlanılan Sınav Türü Seçimi (TYT/AYT - LGS - KPSS)
             Text(
                 text = "Hazırlanılan Sınav",
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
@@ -197,7 +199,7 @@ fun EditProfileScreen(
             )
             Spacer(modifier = Modifier.height(6.dp))
 
-            if (user.examType == "TYT/AYT") {
+            if (user.examType == "TYT/AYT" || user.examType == "KPSS") {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = PrimaryPurple.copy(alpha = 0.1f),
@@ -208,9 +210,13 @@ fun EditProfileScreen(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("🎓 TYT / AYT", fontWeight = FontWeight.Bold, color = PrimaryPurple)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("(LGS'ye geri dönüş yapılamaz)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (user.examType == "KPSS") {
+                            Text("🎓 KPSS", fontWeight = FontWeight.Bold, color = PrimaryPurple)
+                        } else {
+                            Text("🎓 TYT / AYT", fontWeight = FontWeight.Bold, color = PrimaryPurple)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("(LGS'ye geri dönüş yapılamaz)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             } else {
@@ -261,6 +267,8 @@ fun EditProfileScreen(
                 Spacer(modifier = Modifier.height(16.dp))
             }
 
+            } // !user.isTeacher
+
             // Biyografi Input
             Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
@@ -286,11 +294,20 @@ fun EditProfileScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Target School Input (Hedef Lise / Üniversite)
+            if (!user.isTeacher) {
+            // Target School Input (Hedef Lise / Üniversite / KPSS kadrosu)
             OutlinedTextField(
                 value = targetSchool,
                 onValueChange = { if (it.length <= 50) targetSchool = it },
-                label = { Text(if (selectedExamType == "LGS") "Hedef Lise (Örn: Kabataş Erkek Lisesi)" else "Hedef Üniversite (Örn: Dokuz Eylül Üniversitesi)") },
+                label = {
+                    Text(
+                        when (selectedExamType) {
+                            "LGS" -> "Hedef Lise (Örn: Kabataş Erkek Lisesi)"
+                            "KPSS" -> "Hedef Kurum (Örn: Milli Eğitim Bakanlığı)"
+                            else -> "Hedef Üniversite (Örn: Dokuz Eylül Üniversitesi)"
+                        }
+                    )
+                },
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
@@ -306,7 +323,7 @@ fun EditProfileScreen(
                 OutlinedTextField(
                     value = targetDepartment,
                     onValueChange = { if (it.length <= 50) targetDepartment = it },
-                    label = { Text("Hedef Bölüm (Örn: Bilgisayar Mühendisliği)") },
+                    label = { Text(if (selectedExamType == "KPSS") "Hedef Kadro (Örn: Matematik Öğretmeni)" else "Hedef Bölüm (Örn: Bilgisayar Mühendisliği)") },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words,
@@ -316,6 +333,8 @@ fun EditProfileScreen(
                 )
                 Spacer(modifier = Modifier.height(20.dp))
             }
+
+            } // !user.isTeacher
 
             // Rozet Görünürlük Seçimi
             if (allEarnedBadges.isNotEmpty()) {
@@ -370,7 +389,12 @@ fun EditProfileScreen(
                 onClick = {
                     if (!isSaving) {
                         isSaving = true
-                        val finalField = if (selectedExamType == "LGS") "LGS Tayfası" else selectedField
+                        val finalField = when {
+                            user.isTeacher -> user.field
+                            selectedExamType == "LGS" -> "LGS Tayfası"
+                            selectedExamType == "KPSS" -> "KPSS Tayfası"
+                            else -> selectedField
+                        }
                         onUpdateProfile(
                             displayName,
                             bio,

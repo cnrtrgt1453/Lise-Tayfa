@@ -36,4 +36,8 @@ sealed class Screen(val route: String) {
         fun createRoute(questionId: String) = "liked_users/$questionId"
     }
     object BlockedUsers : Screen("blocked_users")
+    object RoleSelection : Screen("role_selection")
+    object TeacherOnboarding : Screen("teacher_onboarding")
+    object TeacherProfileEdit : Screen("teacher_profile_edit")
+    object TeacherPanel : Screen("teacher_panel")
 }

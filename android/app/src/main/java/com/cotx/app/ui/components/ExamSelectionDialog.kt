@@ -3,6 +3,8 @@ package com.cotx.app.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -15,8 +17,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.cotx.app.ui.theme.AccentTeal
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.ui.theme.SecondaryOrange
+import com.cotx.app.util.ExamSubjectHelper
 
 @Composable
 fun ExamSelectionDialog(
@@ -39,6 +43,7 @@ fun ExamSelectionDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -72,13 +77,13 @@ fun ExamSelectionDialog(
 
                 Spacer(modifier = Modifier.height(24.dp))
 
-                // TYT/AYT Option
+                // YKS (TYT/AYT) Option
                 ExamOptionCard(
-                    title = "TYT / AYT",
-                    subtitle = "Fizik, Kimya, Biyoloji, Matematik, Geometri, Türkçe, Coğrafya, Tarih",
+                    title = "YKS (TYT / AYT)",
+                    subtitle = ExamSubjectHelper.TYT_AYT_SUBJECTS.joinToString(", "),
                     borderColor = PrimaryPurple,
                     badgeColor = PrimaryPurple,
-                    onClick = { onExamSelected("TYT/AYT") }
+                    onClick = { onExamSelected(ExamSubjectHelper.EXAM_YKS) }
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -86,10 +91,21 @@ fun ExamSelectionDialog(
                 // LGS Option
                 ExamOptionCard(
                     title = "LGS",
-                    subtitle = "Türkçe, Matematik, Fen Bilgisi, Sosyal Bilgiler",
+                    subtitle = ExamSubjectHelper.LGS_SUBJECTS.joinToString(", "),
                     borderColor = SecondaryOrange,
                     badgeColor = SecondaryOrange,
-                    onClick = { onExamSelected("LGS") }
+                    onClick = { onExamSelected(ExamSubjectHelper.EXAM_LGS) }
+                )
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // KPSS Option
+                ExamOptionCard(
+                    title = "KPSS",
+                    subtitle = ExamSubjectHelper.KPSS_SUBJECTS.joinToString(", "),
+                    borderColor = AccentTeal,
+                    badgeColor = AccentTeal,
+                    onClick = { onExamSelected(ExamSubjectHelper.EXAM_KPSS) }
                 )
             }
         }
