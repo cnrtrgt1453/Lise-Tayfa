@@ -164,6 +164,15 @@ class AuthRepository(
         updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
     }
 
+    /** Onayın üzerinden 30 gün geçtiyse öğretmenin kendi onay belgesini siler (bkz. TeacherDocumentRetention) */
+    suspend fun deleteTeacherDocumentIfExpired(user: User): Result<Unit> = runCatching {
+        if (com.cotx.app.util.TeacherDocumentRetention.isExpired(user)) {
+            firestore.collection("users").document(user.uid)
+                .collection("private").document(TEACHER_DOCUMENT_DOC)
+                .delete().await()
+        }
+    }
+
     /** Öğretmenin onay için belge yükleyip yüklemediği */
     suspend fun hasTeacherDocument(uid: String): Result<Boolean> = runCatching {
         firestore.collection("users").document(uid)

@@ -95,7 +95,9 @@ fun TeacherProfileFormScreen(
         if (uri != null) documentUri = uri
     }
 
-    val documentRequired = isOnboarding || !hasExistingDocument
+    // Onaylı öğretmenin belgesi onaydan 30 gün sonra silinir; bu durumda yeniden yükleme istenmez
+    val documentDeletedAfterApproval = !isOnboarding && !hasExistingDocument && user.teacherVerified
+    val documentRequired = isOnboarding || (!hasExistingDocument && !user.teacherVerified)
 
     fun validate(): String? = when {
         displayName.isBlank() -> "Adını ve soyadını yaz."
@@ -339,13 +341,17 @@ fun TeacherProfileFormScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            if (hasExistingDocument) Icons.Default.CheckCircle else Icons.Default.UploadFile,
+                            if (hasExistingDocument || documentDeletedAfterApproval) Icons.Default.CheckCircle else Icons.Default.UploadFile,
                             contentDescription = null,
                             tint = PrimaryPurple
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            if (hasExistingDocument) "Belgen yüklendi. Yenilemek için dokun." else "Belge fotoğrafı seç",
+                            when {
+                                hasExistingDocument -> "Belgen yüklendi. Yenilemek için dokun."
+                                documentDeletedAfterApproval -> "Hesabın onaylı. Belgen gizliliğin için onaydan sonra silindi."
+                                else -> "Belge fotoğrafı seç"
+                            },
                             color = PrimaryPurple,
                             fontWeight = FontWeight.SemiBold
                         )

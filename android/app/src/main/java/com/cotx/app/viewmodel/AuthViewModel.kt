@@ -193,8 +193,10 @@ class AuthViewModel(
     }
 
     suspend fun hasTeacherDocument(): Boolean {
-        val uid = _currentUser.value?.uid ?: return false
-        return repository.hasTeacherDocument(uid).getOrDefault(false)
+        val user = _currentUser.value ?: return false
+        // Onaydan 30 gün sonra belge silinir; kontrol öğretmen Panel'i / bilgilerini açtığında yapılır
+        repository.deleteTeacherDocumentIfExpired(user)
+        return repository.hasTeacherDocument(user.uid).getOrDefault(false)
     }
 
     /** Onay durumunu (teacherVerified) yeniden okumak için profili tazeler */

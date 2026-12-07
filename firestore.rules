@@ -153,7 +153,7 @@ service cloud.firestore {
       function protectedKeys() {
         return ['pro', 'isPro', 'badges', 'solvedCount', 'askedCount',
                 'subjectCounts', 'lastQuestionId', 'createdAt', 'uid', 'followers',
-                'teacherVerified'];  // Öğretmen onayı yalnızca Firebase Console'dan (yönetici) verilir
+                'teacherVerified', 'teacherVerifiedAt'];  // Öğretmen onayı yalnızca yönetici tarafından verilir
       }
 
       // Rol ("student" / "teacher") yalnızca bir kez, boşken seçilebilir; sonra değiştirilemez
@@ -234,6 +234,7 @@ service cloud.firestore {
           && d.get('badges', []).toSet().difference(['Yeni Tayfa', 'Google Tayfası'].toSet()).size() == 0
           && d.get('role', '') in ['', 'student', 'teacher']
           && d.get('teacherVerified', false) == false
+          && d.get('teacherVerifiedAt', null) == null
           && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId']);
       }
 
@@ -280,12 +281,18 @@ service cloud.firestore {
 
       // Kendi profilini düzenleyebilir VEYA başka bir kullanıcı yalnızca kendi UID'sini
       // takipçi/takip listelerine ekleyip çıkarabilir (takip et / bırak / engelle)
-      // Yönetici: yalnızca öğretmen hesaplarının onay durumunu (teacherVerified) değiştirebilir
+      // Yönetici: yalnızca öğretmen hesaplarının onay durumunu değiştirebilir.
+      // Onaylarken onay anı (teacherVerifiedAt) sunucu saatiyle yazılır; belge bundan 30 gün sonra silinir.
+      // Onay kaldırılırken teacherVerifiedAt da silinir.
       function adminTeacherReview() {
+        let d = request.resource.data;
         return isAdmin()
           && resource.data.get('role', '') == 'teacher'
-          && changedKeys().hasOnly(['teacherVerified'])
-          && request.resource.data.teacherVerified is bool;
+          && changedKeys().hasOnly(['teacherVerified', 'teacherVerifiedAt'])
+          && d.teacherVerified is bool
+          && (d.teacherVerified == true
+                ? d.get('teacherVerifiedAt', null) == request.time
+                : d.get('teacherVerifiedAt', null) == null);
       }
 
       allow update: if request.auth != null && noSensitiveFieldsWritten() && (

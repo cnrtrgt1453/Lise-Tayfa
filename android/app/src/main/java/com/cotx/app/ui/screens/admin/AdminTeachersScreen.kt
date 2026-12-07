@@ -348,7 +348,14 @@ private fun TeacherDocumentDialog(
                             color = MaterialTheme.colorScheme.error,
                             textAlign = TextAlign.Center
                         )
-                        result.getOrNull() == null -> Text("Bu öğretmen henüz belge yüklemedi.", textAlign = TextAlign.Center)
+                        result.getOrNull() == null -> Text(
+                            if (teacher.teacherVerified) {
+                                "Belge yok. Onaylı öğretmenlerin belgesi onaydan 30 gün sonra silinir."
+                            } else {
+                                "Bu öğretmen henüz belge yüklemedi."
+                            },
+                            textAlign = TextAlign.Center
+                        )
                         else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                             AsyncImage(
                                 model = ImageModelResolver.resolve(result.getOrNull()),

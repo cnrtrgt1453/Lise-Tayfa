@@ -1,7 +1,9 @@
 package com.cotx.app.data.repository
 
 import com.cotx.app.data.model.User
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.cotx.app.util.TeacherDocumentRetention
 import kotlinx.coroutines.tasks.await
 
 /**
@@ -24,14 +26,25 @@ class AdminRepository(
 
     /** verified = false: onay bekleyenler, true: onaylı öğretmenler */
     suspend fun getTeachers(verified: Boolean): Result<List<User>> = runCatching {
-        firestore.collection("users")
+        val teachers = firestore.collection("users")
             .whereEqualTo("role", User.ROLE_TEACHER)
             .whereEqualTo("teacherVerified", verified)
             .limit(100)
             .get().await()
             .toObjects(User::class.java)
             .sortedByDescending { it.createdAt }
+        if (verified) {
+            // Onayın üzerinden 30 gün geçmiş öğretmenlerin belgelerini sil (öğretmen uygulamayı açmasa bile)
+            teachers.filter { TeacherDocumentRetention.isExpired(it) }.forEach { teacher ->
+                runCatching { teacherDocumentRef(teacher.uid).delete().await() }
+            }
+        }
+        teachers
     }
+
+    private fun teacherDocumentRef(teacherUid: String) =
+        firestore.collection("users").document(teacherUid)
+            .collection("private").document(AuthRepository.TEACHER_DOCUMENT_DOC)
 
     /** Öğretmenin yüklediği belge (data:image/jpeg;base64,...) ya da yüklenmediyse null */
     suspend fun getTeacherDocument(teacherUid: String): Result<String?> = runCatching {
@@ -43,7 +56,12 @@ class AdminRepository(
 
     suspend fun approveTeacher(teacher: User, admin: User): Result<Unit> = runCatching {
         firestore.collection("users").document(teacher.uid)
-            .update("teacherVerified", true).await()
+            .update(
+                mapOf(
+                    "teacherVerified" to true,
+                    "teacherVerifiedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
         notifyTeacher(
             teacher = teacher,
             admin = admin,
@@ -62,7 +80,7 @@ class AdminRepository(
             .delete().await()
         if (teacher.teacherVerified) {
             firestore.collection("users").document(teacher.uid)
-                .update("teacherVerified", false).await()
+                .update(unverifyUpdates()).await()
         }
         val trimmedReason = reason.trim().take(MAX_REASON_LENGTH)
         notifyTeacher(
@@ -80,8 +98,13 @@ class AdminRepository(
     /** Onaylı bir öğretmenin onayını belgeye dokunmadan kaldırır (bildirim göndermez) */
     suspend fun revokeTeacher(teacher: User): Result<Unit> = runCatching {
         firestore.collection("users").document(teacher.uid)
-            .update("teacherVerified", false).await()
+            .update(unverifyUpdates()).await()
     }
+
+    private fun unverifyUpdates() = mapOf(
+        "teacherVerified" to false,
+        "teacherVerifiedAt" to FieldValue.delete()
+    )
 
     private suspend fun notifyTeacher(teacher: User, admin: User, type: String, message: String) {
         // Bildirim gönderilemese de onay/red işlemi geçerlidir

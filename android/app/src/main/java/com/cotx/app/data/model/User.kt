@@ -15,6 +15,8 @@ data class User(
     // Öğretmen alanları (yalnızca role == "teacher" iken anlamlı)
     // teacherVerified yalnızca Firebase Console'dan (yönetici) true yapılabilir.
     val teacherVerified: Boolean = false,
+    // Yöneticinin onay verdiği an; onay belgesi bundan 30 gün sonra silinir (bkz. TeacherDocumentRetention)
+    val teacherVerifiedAt: Date? = null,
     val teacherUniversity: String = "",
     val teacherDepartment: String = "",
     val teacherSubjects: List<String> = emptyList(),
