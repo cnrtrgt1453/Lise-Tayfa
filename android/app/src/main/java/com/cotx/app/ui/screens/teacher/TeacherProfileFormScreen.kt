@@ -97,7 +97,9 @@ fun TeacherProfileFormScreen(
 
     // Onaylı öğretmenin belgesi onaydan 30 gün sonra silinir; bu durumda yeniden yükleme istenmez
     val documentDeletedAfterApproval = !isOnboarding && !hasExistingDocument && user.teacherVerified
-    val documentRequired = isOnboarding || (!hasExistingDocument && !user.teacherVerified)
+    // Belge isteğe bağlı: öğretmen kaydını belgesiz tamamlayabilir, Panel'den sonra yükler.
+    // Belge yüklenip yönetici onaylayana kadar hesap aktif olmaz (özel ders taleplerini göremez).
+    val documentMissing = !hasExistingDocument && !user.teacherVerified
 
     fun validate(): String? = when {
         displayName.isBlank() -> "Adını ve soyadını yaz."
@@ -106,7 +108,6 @@ fun TeacherProfileFormScreen(
         department.isBlank() -> "Mezun olduğun bölümü yaz."
         selectedExams.isEmpty() -> "Hazırladığın en az bir sınav grubunu seç."
         selectedSubjects.isEmpty() -> "En az bir branş dersi seç."
-        documentRequired && documentUri == null -> "Onay için diploma veya öğretmenlik belgeni yükle."
         else -> null
     }
 
@@ -307,9 +308,14 @@ fun TeacherProfileFormScreen(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
-            SectionTitle(if (documentRequired) "Onay belgesi (zorunlu)" else "Onay belgesi")
+            SectionTitle("Onay belgesi")
             Text(
-                "Diploma, öğretmenlik belgesi veya kurum kimliğinin fotoğrafı. TC kimlik numaranı kapatabilirsin.",
+                if (documentMissing) {
+                    "Diploma, öğretmenlik belgesi veya kurum kimliğinin fotoğrafı. TC kimlik numaranı kapatabilirsin. " +
+                        "Şimdi yüklemek zorunda değilsin; ama belgen yüklenip onaylanana kadar hesabın aktif olmaz."
+                } else {
+                    "Diploma, öğretmenlik belgesi veya kurum kimliğinin fotoğrafı. TC kimlik numaranı kapatabilirsin."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

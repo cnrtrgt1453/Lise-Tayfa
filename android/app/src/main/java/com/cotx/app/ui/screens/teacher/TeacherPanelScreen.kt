@@ -125,13 +125,13 @@ private fun VerificationCard(user: User, hasDocument: Boolean?, onEditTeacherInf
         )
         hasDocument == false -> Quad(
             Icons.Default.Warning, MaterialTheme.colorScheme.error,
-            "Belge eksik",
-            "Hesabının onaylanması için diploma veya öğretmenlik belgeni yüklemelisin."
+            "Hesabın henüz aktif değil",
+            "Diploma veya öğretmenlik belgeni yükle. Belgen incelenip onaylandığında hesabın aktifleşir ve özel ders taleplerini görmeye başlarsın."
         )
         else -> Quad(
             Icons.Default.HourglassTop, SecondaryOrange,
             "Belgen inceleniyor",
-            "Onaylandığında özel ders taleplerini görmeye başlayacaksın. Bu sırada Keşfet'te soruları yanıtlayabilirsin."
+            "Onaylandığında hesabın aktifleşir ve özel ders taleplerini görmeye başlarsın. Bu sırada Keşfet'te soruları yanıtlayabilirsin."
         )
     }
     Card(

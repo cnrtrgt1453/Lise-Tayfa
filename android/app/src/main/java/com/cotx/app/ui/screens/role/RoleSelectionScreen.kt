@@ -114,8 +114,8 @@ fun RoleSelectionScreen(
             text = {
                 Text(
                     if (isTeacher) {
-                        "Sonraki adımda branşını, mezun olduğun okulu girip diploma veya öğretmenlik belgeni yükleyeceksin. " +
-                            "Belge onaylanana kadar özel ders taleplerini göremezsin."
+                        "Sonraki adımda profilini ve branşlarını gireceksin. Diploma veya öğretmenlik belgeni şimdi ya da daha sonra " +
+                            "Panel'den yükleyebilirsin. Belgen onaylanınca hesabın aktifleşir. Bu seçim daha sonra değiştirilemez."
                     } else {
                         "Öğrenci olarak devam edeceksin. Bu seçim daha sonra değiştirilemez."
                     }
