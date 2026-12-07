@@ -41,7 +41,21 @@ android {
     }
 
     buildTypes {
+        // TEST ORTAMI: app/src/debug/google-services.json (test Firebase projesi) varsa debug derlemesi
+        // ayrı bir uygulama olur (com.cotx.app.debug, adı "cotx TEST") ve canlı veritabanına değil test
+        // projesine bağlanır. Böylece Play'deki canlı uygulamayla aynı telefonda yan yana durur.
+        // Dosya yoksa debug derlemesi eskisi gibi canlı projeye bağlanır.
+        debug {
+            if (file("src/debug/google-services.json").exists()) {
+                applicationIdSuffix = ".debug"
+                versionNameSuffix = "-test"
+                resValue("string", "app_label", "cotx TEST")
+            } else {
+                resValue("string", "app_label", "cotx")
+            }
+        }
         release {
+            resValue("string", "app_label", "cotx")
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true

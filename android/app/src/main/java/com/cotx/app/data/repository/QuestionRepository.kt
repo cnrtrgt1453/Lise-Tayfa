@@ -56,11 +56,7 @@ class QuestionRepository(
                 .setContentType("image/jpeg")
                 .build()
 
-            val bucketCandidates = listOf(
-                "gs://cotx-c167c.appspot.com",
-                "gs://cotx-c167c.firebasestorage.app",
-                null // default
-            )
+            val bucketCandidates = com.cotx.app.util.StorageBuckets.candidates()
 
             for (bucketUrl in bucketCandidates) {
                 try {
@@ -397,11 +393,7 @@ class QuestionRepository(
             .setContentType("image/jpeg")
             .build()
 
-        val bucketCandidates = listOf(
-            "gs://cotx-c167c.appspot.com",
-            "gs://cotx-c167c.firebasestorage.app",
-            null
-        )
+        val bucketCandidates = com.cotx.app.util.StorageBuckets.candidates()
 
         for (bucketUrl in bucketCandidates) {
             try {

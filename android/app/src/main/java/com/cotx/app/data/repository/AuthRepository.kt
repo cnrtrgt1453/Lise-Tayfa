@@ -276,11 +276,7 @@ class AuthRepository(
                     .setContentType("image/jpeg")
                     .build()
 
-                val bucketCandidates = listOf(
-                    "gs://cotx-c167c.appspot.com",
-                    "gs://cotx-c167c.firebasestorage.app",
-                    null
-                )
+                val bucketCandidates = com.cotx.app.util.StorageBuckets.candidates()
 
                 var uploadedUrl: String? = null
                 for (bucketUrl in bucketCandidates) {
