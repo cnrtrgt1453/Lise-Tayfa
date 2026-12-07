@@ -54,6 +54,7 @@ fun ProfileScreen(
     onNavigateToFollowList: (userId: String, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToLikedUsers: (questionId: String) -> Unit = {},
     onNavigateToBlockedUsers: () -> Unit = {},
+    onNavigateToTeacherInfo: () -> Unit = {},
     isAdmin: Boolean = false,
     onNavigateToAdmin: () -> Unit = {},
     onNavigateBack: () -> Unit
@@ -145,6 +146,16 @@ fun ProfileScreen(
                                         onNavigateToEditProfile()
                                     }
                                 )
+                                if (displayedUser.isTeacher) {
+                                    DropdownMenuItem(
+                                        text = { Text("Öğretmen Bilgilerim") },
+                                        leadingIcon = { Icon(Icons.Default.School, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onNavigateToTeacherInfo()
+                                        }
+                                    )
+                                }
                                 if (isAdmin) {
                                     DropdownMenuItem(
                                         text = { Text("Yönetici: Öğretmen Onayları") },

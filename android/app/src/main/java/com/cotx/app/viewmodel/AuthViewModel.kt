@@ -199,6 +199,23 @@ class AuthViewModel(
         return repository.hasTeacherDocument(user.uid).getOrDefault(false)
     }
 
+    fun uploadTeacherDocument(
+        context: android.content.Context,
+        documentUri: android.net.Uri,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val uid = _currentUser.value?.uid ?: return
+        viewModelScope.launch {
+            repository.uploadTeacherDocument(context, uid, documentUri)
+                .onSuccess { onSuccess() }
+                .onFailure { error ->
+                    Log.e("AuthViewModel", "uploadTeacherDocument failed", error)
+                    onError(error.localizedMessage ?: "Belge yüklenemedi. Lütfen tekrar dene.")
+                }
+        }
+    }
+
     /** Onay durumunu (teacherVerified) yeniden okumak için profili tazeler */
     fun refreshCurrentUser() = checkCurrentUser()
 

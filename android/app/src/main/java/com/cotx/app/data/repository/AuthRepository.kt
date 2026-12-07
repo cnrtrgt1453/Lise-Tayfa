@@ -164,6 +164,24 @@ class AuthRepository(
         updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
     }
 
+    /** Yalnızca onay belgesini yükler (onay ekranından); profil alanlarına dokunmaz */
+    suspend fun uploadTeacherDocument(
+        context: android.content.Context,
+        uid: String,
+        documentUri: android.net.Uri
+    ): Result<Unit> = runCatching {
+        val dataUrl = encodeDocumentImage(context, documentUri)
+            ?: throw Exception("Belge fotoğrafı okunamadı. Lütfen başka bir fotoğraf seç.")
+        firestore.collection("users").document(uid)
+            .collection("private").document(TEACHER_DOCUMENT_DOC)
+            .set(
+                mapOf(
+                    "imageData" to dataUrl,
+                    "submittedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+    }
+
     /** Onayın üzerinden 30 gün geçtiyse öğretmenin kendi onay belgesini siler (bkz. TeacherDocumentRetention) */
     suspend fun deleteTeacherDocumentIfExpired(user: User): Result<Unit> = runCatching {
         if (com.cotx.app.util.TeacherDocumentRetention.isExpired(user)) {

@@ -32,6 +32,9 @@ import com.cotx.app.ui.screens.admin.AdminTeachersScreen
 import com.cotx.app.data.repository.AdminRepository
 import com.cotx.app.ui.screens.teacher.TeacherPanelScreen
 import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
+import com.cotx.app.ui.screens.teacher.TeacherVerificationGateScreen
+import com.cotx.app.ui.components.CotxBottomTab
+import androidx.navigation.compose.currentBackStackEntryAsState
 import com.cotx.app.ui.components.LocalTeacherNav
 import com.cotx.app.ui.components.TeacherNavState
 import com.cotx.app.viewmodel.AddQuestionViewModel
@@ -118,7 +121,21 @@ fun CotxNavGraph(
         )
     }
 
+    // Onaylanmamış öğretmen: öğretmen ekranlarının (akış, sorular, mesajlar, Panel) üzerine onay ekranı çizilir.
+    // Profil, bildirimler ve ayarlar açık kalır. Bu kısıtlama arayüz düzeyindedir; özel ders talepleri gibi
+    // yalnızca onaylı öğretmenlere açık veriler ayrıca firestore.rules ile korunur.
+    val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
+        Screen.TeacherPanel.route -> CotxBottomTab.HOME
+        Screen.Feed.route, Screen.AddQuestion.route, Screen.QuestionDetail.route,
+        Screen.LikedUsers.route, Screen.FollowList.route -> CotxBottomTab.EXPLORE
+        Screen.Messages.route, Screen.DirectMessage.route -> CotxBottomTab.MESSAGES
+        else -> null
+    }
+    val showTeacherGate = currentUser?.let { it.isTeacher && !it.teacherVerified } == true && gateTab != null
+
     androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
+    androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         startDestination = startDestination
@@ -353,6 +370,9 @@ fun CotxNavGraph(
                 },
                 onNavigateToBlockedUsers = {
                     navController.navigate(Screen.BlockedUsers.route)
+                },
+                onNavigateToTeacherInfo = {
+                    navController.navigate(Screen.TeacherProfileEdit.route)
                 },
                 isAdmin = isAdmin,
                 onNavigateToAdmin = {
@@ -657,5 +677,43 @@ fun CotxNavGraph(
             )
         }
     }
+
+    if (showTeacherGate && gateTab != null) {
+        TeacherVerificationGateScreen(
+            currentTab = gateTab,
+            unreadNotificationCount = unreadNotificationCount,
+            unreadMessageCount = unreadMessageCount,
+            loadHasDocument = { authViewModel.hasTeacherDocument() },
+            onUploadDocument = { uri, onResult ->
+                authViewModel.uploadTeacherDocument(
+                    context = context,
+                    documentUri = uri,
+                    onSuccess = { onResult(null) },
+                    onError = { message -> onResult(message) }
+                )
+            },
+            onRefreshStatus = { authViewModel.refreshCurrentUser() },
+            onTabSelected = { tab ->
+                val uid = currentUser?.uid.orEmpty()
+                when (tab) {
+                    CotxBottomTab.EXPLORE -> {
+                        feedViewModel.selectTab(FeedTab.EXPLORE)
+                        navController.navigate(Screen.Feed.route) { launchSingleTop = true }
+                    }
+                    CotxBottomTab.HOME -> {} // Öğretmende Panel; alt menü kendisi yönlendirir
+                    CotxBottomTab.MESSAGES -> {
+                        if (uid.isNotEmpty()) chatViewModel.markAllConversationsAsRead(uid)
+                        navController.navigate(Screen.Messages.route) { launchSingleTop = true }
+                    }
+                    CotxBottomTab.NOTIFICATIONS -> {
+                        if (uid.isNotEmpty()) notificationViewModel.markAllAsRead(uid)
+                        navController.navigate(Screen.Notifications.route)
+                    }
+                    CotxBottomTab.PROFILE -> navController.navigate(Screen.Profile.createRoute(null))
+                }
+            }
+        )
+    }
+    } // Box
     }
 }
