@@ -11,6 +11,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material3.*
@@ -47,6 +49,7 @@ fun NotificationScreen(
     onNavigateToHome: () -> Unit = {},
     onNavigateToDMList: () -> Unit = {},
     onNavigateToProfile: (userId: String?) -> Unit = {},
+    onNavigateToTeacherPanel: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -150,7 +153,10 @@ fun NotificationScreen(
                                     notification = notification,
                                     onClick = {
                                         viewModel.markAsRead(notification.id, currentUserId)
-                                        if (notification.type == "FOLLOW" || (notification.questionId.isEmpty() && notification.senderId.isNotEmpty())) {
+                                        if (notification.type == "TEACHER_APPROVED" || notification.type == "TEACHER_REJECTED") {
+                                            // Öğretmen onay/red bildirimi: gönderen yönetici, profili yerine Panel açılır
+                                            onNavigateToTeacherPanel()
+                                        } else if (notification.type == "FOLLOW" || (notification.questionId.isEmpty() && notification.senderId.isNotEmpty())) {
                                             if (notification.senderId.isNotEmpty()) {
                                                 onNavigateToProfile(notification.senderId)
                                             }
@@ -250,6 +256,8 @@ fun NotificationCard(
             when (notification.type) {
                 "LIKE" -> Icon(Icons.Default.Favorite, contentDescription = null, tint = Color.Red, modifier = Modifier.size(20.dp))
                 "FOLLOW" -> Icon(Icons.Default.PersonAdd, contentDescription = null, tint = PrimaryPurple, modifier = Modifier.size(20.dp))
+                "TEACHER_APPROVED" -> Icon(Icons.Default.Verified, contentDescription = null, tint = com.cotx.app.ui.theme.AccentTeal, modifier = Modifier.size(20.dp))
+                "TEACHER_REJECTED" -> Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                 "NEW_QUESTION" -> Icon(Icons.Default.ChatBubble, contentDescription = null, tint = SecondaryOrange, modifier = Modifier.size(20.dp))
                 else -> Icon(Icons.Default.ChatBubble, contentDescription = null, tint = SecondaryOrange, modifier = Modifier.size(20.dp))
             }

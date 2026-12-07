@@ -40,4 +40,5 @@ sealed class Screen(val route: String) {
     object TeacherOnboarding : Screen("teacher_onboarding")
     object TeacherProfileEdit : Screen("teacher_profile_edit")
     object TeacherPanel : Screen("teacher_panel")
+    object AdminTeachers : Screen("admin_teachers")
 }

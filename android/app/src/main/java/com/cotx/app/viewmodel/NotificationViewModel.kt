@@ -57,6 +57,8 @@ class NotificationViewModel(
                             "COMMENT" -> "Yeni Çözüm / Yorum 💬"
                             "FOLLOW" -> "Yeni Takipçi 👤"
                             "NEW_QUESTION" -> "Yeni Soru 🚀"
+                            "TEACHER_APPROVED" -> "Öğretmen Onayı ✅"
+                            "TEACHER_REJECTED" -> "Öğretmen Başvurusu"
                             else -> "Bildirim 🔔"
                         },
                         message = notif.message,

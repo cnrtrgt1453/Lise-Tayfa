@@ -2,6 +2,14 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ORTAK: Yönetici kontrolü
+    // Yöneticiler admins/{uid} belgesiyle tanımlanır. Bu belgeler yalnızca Firebase Console'dan
+    // elle oluşturulur; uygulama içinden yazılamaz (aşağıdaki "admins" kuralı).
+    function isAdmin() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
     // ORTAK: Alan doğrulama yardımcıları
     // Alan yoksa geçerli sayılır; varsa metin olmalı ve en fazla `max` karakter olmalı
     function optionalString(data, field, max) {
@@ -272,15 +280,27 @@ service cloud.firestore {
 
       // Kendi profilini düzenleyebilir VEYA başka bir kullanıcı yalnızca kendi UID'sini
       // takipçi/takip listelerine ekleyip çıkarabilir (takip et / bırak / engelle)
+      // Yönetici: yalnızca öğretmen hesaplarının onay durumunu (teacherVerified) değiştirebilir
+      function adminTeacherReview() {
+        return isAdmin()
+          && resource.data.get('role', '') == 'teacher'
+          && changedKeys().hasOnly(['teacherVerified'])
+          && request.resource.data.teacherVerified is bool;
+      }
+
       allow update: if request.auth != null && noSensitiveFieldsWritten() && (
         (request.auth.uid == userId
           && (ownProfileEdit() || askedCountIncrement() || askedCountDecrement())) ||
-        (request.auth.uid != userId && otherUserFollowChange())
+        (request.auth.uid != userId && otherUserFollowChange()) ||
+        adminTeacherReview()
       );
 
       // Sadece sahibinin erişebildiği özel veriler (email, fcmToken, öğretmen onay belgesi "teacherDocument")
       match /private/{docId} {
         allow read, write: if request.auth != null && request.auth.uid == userId;
+        // Yönetici yalnızca öğretmen onay belgesini görebilir ve (reddederken) silebilir;
+        // e-posta / FCM token içeren "info" belgesine erişemez
+        allow read, delete: if docId == 'teacherDocument' && isAdmin();
       }
 
       // Kullanıcının sohbet kutusu (conversations)
@@ -306,7 +326,9 @@ service cloud.firestore {
                     && request.resource.data.senderId == request.auth.uid
                     && request.resource.data.userId is string
                     && request.resource.data.userId != request.auth.uid
-                    && request.resource.data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'NEW_QUESTION']
+                    && (request.resource.data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'NEW_QUESTION']
+                        // Öğretmen onay/red bildirimlerini yalnızca yönetici gönderebilir
+                        || (request.resource.data.type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin()))
                     && request.resource.data.message is string
                     && request.resource.data.message.size() <= 300
                     && request.resource.data.get('isRead', false) == false;
@@ -345,6 +367,13 @@ service cloud.firestore {
       // 5 günlük otomatik temizlik iki katılımcı tarafından da yapılabildiği için
       allow delete: if isParticipant();
       allow update: if false;
+    }
+
+    // 7. YÖNETİCİLER (admins)
+    // Kişi yalnızca kendi yönetici kaydının olup olmadığını okuyabilir; kimse uygulamadan yazamaz.
+    match /admins/{adminId} {
+      allow read: if request.auth != null && request.auth.uid == adminId;
+      allow write: if false;
     }
 
     // 6. ŞİKAYET VE BİLDİRİMLER (reports)

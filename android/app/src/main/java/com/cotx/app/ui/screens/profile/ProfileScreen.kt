@@ -54,6 +54,8 @@ fun ProfileScreen(
     onNavigateToFollowList: (userId: String, initialTab: Int) -> Unit = { _, _ -> },
     onNavigateToLikedUsers: (questionId: String) -> Unit = {},
     onNavigateToBlockedUsers: () -> Unit = {},
+    isAdmin: Boolean = false,
+    onNavigateToAdmin: () -> Unit = {},
     onNavigateBack: () -> Unit
 ) {
     val authRepository = remember { AuthRepository() }
@@ -143,6 +145,16 @@ fun ProfileScreen(
                                         onNavigateToEditProfile()
                                     }
                                 )
+                                if (isAdmin) {
+                                    DropdownMenuItem(
+                                        text = { Text("Yönetici: Öğretmen Onayları") },
+                                        leadingIcon = { Icon(Icons.Default.AdminPanelSettings, contentDescription = null, tint = PrimaryPurple) },
+                                        onClick = {
+                                            showMenu = false
+                                            onNavigateToAdmin()
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text("Logout") },
                                     leadingIcon = { Icon(Icons.Default.ExitToApp, contentDescription = null, tint = MaterialTheme.colorScheme.error) },

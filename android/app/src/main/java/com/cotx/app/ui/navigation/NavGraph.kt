@@ -28,6 +28,8 @@ import com.cotx.app.ui.screens.question.LikedUsersScreen
 import com.cotx.app.ui.screens.question.QuestionDetailScreen
 import com.cotx.app.ui.screens.report.ReportUserScreen
 import com.cotx.app.ui.screens.role.RoleSelectionScreen
+import com.cotx.app.ui.screens.admin.AdminTeachersScreen
+import com.cotx.app.data.repository.AdminRepository
 import com.cotx.app.ui.screens.teacher.TeacherPanelScreen
 import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
 import com.cotx.app.ui.components.LocalTeacherNav
@@ -96,6 +98,12 @@ fun CotxNavGraph(
     }
 
     val startDestination = homeRouteFor(currentUser)
+
+    // Yönetici mi? (admins/{uid} belgesi Console'dan elle oluşturulur). Yalnızca menü girişini gösterir;
+    // asıl yetki kontrolü firestore.rules'ta.
+    val isAdmin by androidx.compose.runtime.produceState(initialValue = false, currentUser?.uid) {
+        value = AdminRepository().isAdmin(currentUser?.uid.orEmpty())
+    }
 
     val isTeacher = currentUser?.isTeacher == true
     val teacherNavState = androidx.compose.runtime.remember(isTeacher) {
@@ -346,6 +354,10 @@ fun CotxNavGraph(
                 onNavigateToBlockedUsers = {
                     navController.navigate(Screen.BlockedUsers.route)
                 },
+                isAdmin = isAdmin,
+                onNavigateToAdmin = {
+                    navController.navigate(Screen.AdminTeachers.route)
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -414,6 +426,14 @@ fun CotxNavGraph(
                 },
                 onNavigateToProfile = { targetUserId ->
                     navController.navigate(Screen.Profile.createRoute(targetUserId))
+                },
+                onNavigateToTeacherPanel = {
+                    if (currentUser?.isTeacher == true) {
+                        navController.navigate(Screen.TeacherPanel.route) {
+                            popUpTo(Screen.TeacherPanel.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    }
                 },
                 onNavigateBack = { navController.popBackStack() }
             )
@@ -612,6 +632,17 @@ fun CotxNavGraph(
                     navController.navigate(Screen.Notifications.route)
                 },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) }
+            )
+        }
+
+        composable(Screen.AdminTeachers.route) {
+            val user = currentUser ?: return@composable
+            AdminTeachersScreen(
+                adminUser = user,
+                onNavigateToProfile = { userId ->
+                    navController.navigate(Screen.Profile.createRoute(userId))
+                },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
