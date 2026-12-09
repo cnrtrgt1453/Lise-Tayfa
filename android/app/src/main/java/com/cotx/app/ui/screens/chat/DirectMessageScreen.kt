@@ -40,6 +40,8 @@ fun DirectMessageScreen(
     authRepository: AuthRepository = remember { AuthRepository() },
     chatRepository: ChatRepository = remember { ChatRepository() },
     onNavigateToReportUser: (targetUserId: String, targetUserName: String) -> Unit = { _, _ -> },
+    // Öğretmen, iletişim izni olan öğrenciye buradan ders planlayabilir (v2 Aşama 4)
+    onScheduleLesson: ((studentId: String) -> Unit)? = null,
     onNavigateBack: () -> Unit
 ) {
     var messageText by remember { mutableStateOf("") }
@@ -47,6 +49,7 @@ fun DirectMessageScreen(
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var hasBlockedMe by remember { mutableStateOf(false) }
     var teacherLocked by remember { mutableStateOf(false) }
+    var canScheduleLesson by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -64,6 +67,7 @@ fun DirectMessageScreen(
             hasBlockedMe = userObj?.blockedUsers?.contains(currentUser.id) == true
             if (isTeacher && userObj != null && !userObj.isTeacher) {
                 teacherLocked = !com.cotx.app.data.repository.LessonRepository().hasContact(receiverId, currentUser.id)
+                canScheduleLesson = !teacherLocked
             }
         }
     }
@@ -138,6 +142,11 @@ fun DirectMessageScreen(
                     }
                 },
                 actions = {
+                    if (canScheduleLesson && onScheduleLesson != null && !isChatBlocked) {
+                        IconButton(onClick = { onScheduleLesson(receiverId) }) {
+                            Icon(imageVector = Icons.Default.EventAvailable, contentDescription = "Ders planla", tint = com.cotx.app.ui.theme.PrimaryPurple)
+                        }
+                    }
                     Box {
                         IconButton(onClick = { showTopMenu = true }) {
                             Icon(imageVector = Icons.Default.MoreVert, contentDescription = "Menü")

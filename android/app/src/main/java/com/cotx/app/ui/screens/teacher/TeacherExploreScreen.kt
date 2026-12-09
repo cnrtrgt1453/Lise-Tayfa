@@ -13,6 +13,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
@@ -57,7 +58,10 @@ fun TeacherExploreScreen(
     onOpenListing: (listingId: String) -> Unit,
     onOpenRequest: (requestId: String) -> Unit,
     onCreateRequest: () -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    // Derslerim (v2 Aşama 4): bekleyen ders daveti sayısı rozet olarak gösterilir
+    pendingLessonInvites: Int = 0,
+    onOpenMyLessons: () -> Unit = {}
 ) {
     val repository = remember { TeacherRepository() }
     val lessonRepository = remember { LessonRepository() }
@@ -123,6 +127,15 @@ fun TeacherExploreScreen(
                     }
                 },
                 actions = {
+                    TextButton(onClick = onOpenMyLessons) {
+                        BadgedBox(badge = {
+                            if (pendingLessonInvites > 0) Badge { Text(pendingLessonInvites.toString()) }
+                        }) {
+                            Icon(Icons.Default.EventNote, contentDescription = null, tint = PrimaryPurple)
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        Text("Derslerim", color = PrimaryPurple, fontWeight = FontWeight.Bold)
+                    }
                     IconButton(onClick = { reloadKey++ }, enabled = !isLoading) {
                         Icon(Icons.Default.Refresh, contentDescription = "Yenile")
                     }

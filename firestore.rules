@@ -389,7 +389,11 @@ service cloud.firestore {
                         || (request.resource.data.type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin())
                         // Özel ders bildirimleri: teklif ve başvuru kabulünü öğretmen, kabul ve başvuruyu öğrenci gönderir
                         || (request.resource.data.type in ['LESSON_OFFER', 'LISTING_APPLICATION_ACCEPTED'] && isVerifiedTeacher())
-                        || (request.resource.data.type in ['LESSON_OFFER_ACCEPTED', 'LISTING_APPLICATION'] && isStudent()))
+                        || (request.resource.data.type in ['LESSON_OFFER_ACCEPTED', 'LISTING_APPLICATION'] && isStudent())
+                        // Ders programı: daveti öğretmen, yanıtı öğretmen olmayan taraf gönderir; iptali iki taraf da
+                        || (request.resource.data.type == 'LESSON_INVITE' && isVerifiedTeacher())
+                        || (request.resource.data.type in ['LESSON_ACCEPTED', 'LESSON_DECLINED'] && roleOf(request.auth.uid) != 'teacher')
+                        || request.resource.data.type == 'LESSON_CANCELLED')
                     && request.resource.data.message is string
                     && request.resource.data.message.size() <= 300
                     && request.resource.data.get('isRead', false) == false;
@@ -588,7 +592,9 @@ service cloud.firestore {
     // Belge kimliği sohbet odası kimliğidir ("uidA_uidB"). Yalnızca öğretmen olmayan taraf oluşturur;
     // varsa öğretmen o kişiye mesaj atabilir (bkz. teacherContactOk).
     match /lesson_contacts/{roomId} {
-      allow read: if request.auth != null && request.auth.uid in roomId.split('_');
+      allow get: if request.auth != null && request.auth.uid in roomId.split('_');
+      // Öğretmen, kendisine izin açmış öğrencileri listeleyebilir (ders planlama)
+      allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
       allow create: if request.auth != null
                     && roomId.split('_').size() == 2
                     && request.auth.uid in roomId.split('_')
@@ -598,6 +604,91 @@ service cloud.firestore {
                     && roleOf(otherInRoom(roomId)) == 'teacher'
                     && request.resource.data.createdAt == request.time;
       allow update, delete: if false;
+    }
+
+    // 11. DERS PROGRAMI (lessons) — v2 Aşama 4
+    // Onaylı öğretmen, kendisine iletişim izni açmış (lesson_contacts) bir öğrenciye ders daveti gönderir;
+    // öğrenci kabul ya da reddeder. Kabul edilmiş dersi iki taraf da iptal edebilir; öğretmen başlamış
+    // dersi "yapıldı" işaretler (aylık kazanç bunlardan hesaplanır) ve zamanı değiştirebilir (yeniden onaya düşer).
+    match /lessons/{lessonId} {
+      function lessonKeys() {
+        return ['id', 'teacherId', 'teacherName', 'teacherPhotoUrl', 'studentId', 'studentName',
+                'studentPhotoUrl', 'subject', 'startAt', 'durationMinutes', 'fee', 'lessonMode', 'note',
+                'status', 'seriesId', 'cancelledBy', 'createdAt', 'updatedAt'];
+      }
+      function roomOf(a, b) {
+        return a < b ? a + '_' + b : b + '_' + a;
+      }
+      function validTime(d) {
+        return d.startAt is timestamp
+          && d.startAt > request.time - duration.value(31, 'd')
+          && d.startAt < request.time + duration.value(366, 'd')
+          && d.durationMinutes is int
+          && d.durationMinutes >= 15 && d.durationMinutes <= 300;
+      }
+      function validLesson(d) {
+        return d.keys().hasOnly(lessonKeys()) && d.keys().hasAll(lessonKeys())
+          && d.id == lessonId
+          && d.teacherId == request.auth.uid
+          && d.studentId is string && d.studentId.size() > 0 && d.studentId != request.auth.uid
+          && requiredString(d, 'teacherName', 0, 100)
+          && requiredString(d, 'studentName', 0, 100)
+          && requiredString(d, 'teacherPhotoUrl', 0, maxPhoto())
+          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto())
+          && requiredString(d, 'subject', 1, 60)
+          && d.fee is int && d.fee >= 0 && d.fee <= 100000
+          && d.lessonMode in ['online', 'face_to_face']
+          && requiredString(d, 'note', 0, 500)
+          && requiredString(d, 'seriesId', 0, 64)
+          && d.status == 'invited'
+          && d.cancelledBy == ''
+          && d.createdAt == request.time
+          && d.updatedAt == request.time
+          && validTime(d);
+      }
+      function isLessonTeacher() { return request.auth.uid == resource.data.teacherId; }
+      function isLessonStudent() { return request.auth.uid == resource.data.studentId; }
+      function lessonChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
+      function fromStatus(s) { return resource.data.status == s; }
+      function toStatus(s) { return request.resource.data.status == s; }
+
+      allow read: if request.auth != null
+                  && (resource.data.teacherId == request.auth.uid || resource.data.studentId == request.auth.uid);
+
+      allow create: if request.auth != null
+                    && isVerifiedTeacher()
+                    && validLesson(request.resource.data)
+                    && exists(/databases/$(database)/documents/lesson_contacts/$(roomOf(request.auth.uid, request.resource.data.studentId)));
+
+      allow update: if request.auth != null
+                    && request.resource.data.updatedAt == request.time
+                    && (
+                      // Öğrenci daveti kabul ya da reddeder
+                      (isLessonStudent() && fromStatus('invited')
+                        && (toStatus('accepted') || toStatus('declined'))
+                        && lessonChanged().hasOnly(['status', 'updatedAt']))
+                      // İptal: öğrenci kabul ettiği dersi, öğretmen bekleyen ya da kabul edilmiş dersi
+                      || (((isLessonStudent() && fromStatus('accepted'))
+                            || (isLessonTeacher() && (fromStatus('invited') || fromStatus('accepted'))))
+                        && toStatus('cancelled')
+                        && request.resource.data.cancelledBy == request.auth.uid
+                        && lessonChanged().hasOnly(['status', 'cancelledBy', 'updatedAt']))
+                      // Öğretmen başlamış dersi "yapıldı" işaretler ya da işareti geri alır
+                      || (isLessonTeacher()
+                        && ((fromStatus('accepted') && toStatus('done') && resource.data.startAt <= request.time)
+                            || (fromStatus('done') && toStatus('accepted')))
+                        && lessonChanged().hasOnly(['status', 'updatedAt']))
+                      // Öğretmen zamanı değiştirir; ders yeniden öğrencinin onayına düşer
+                      || (isLessonTeacher() && (fromStatus('invited') || fromStatus('accepted'))
+                        && toStatus('invited')
+                        && validTime(request.resource.data)
+                        && lessonChanged().hasOnly(['startAt', 'durationMinutes', 'status', 'updatedAt']))
+                    );
+
+      // Öğretmen yapılmamış dersi silebilir (yapılan dersler kazanç kaydıdır)
+      allow delete: if request.auth != null
+                    && isLessonTeacher()
+                    && resource.data.status in ['invited', 'declined', 'cancelled'];
     }
 
     // 7. YÖNETİCİLER (admins)

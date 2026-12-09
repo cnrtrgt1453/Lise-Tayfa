@@ -37,6 +37,9 @@ import com.cotx.app.ui.screens.lesson.LessonRequestFormScreen
 import com.cotx.app.ui.screens.lesson.ListingDetailScreen
 import com.cotx.app.ui.screens.lesson.ListingFormScreen
 import com.cotx.app.ui.screens.lesson.TeacherListingsScreen
+import com.cotx.app.ui.screens.lesson.MyLessonsScreen
+import com.cotx.app.ui.screens.lesson.ScheduleLessonScreen
+import kotlinx.coroutines.flow.map
 import com.cotx.app.ui.screens.lesson.TeacherRequestsScreen
 import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
 import com.cotx.app.ui.screens.teacher.TeacherVerificationGateScreen
@@ -64,6 +67,13 @@ fun CotxNavGraph(
     val currentUser by authViewModel.currentUser.collectAsState()
     val unreadNotificationCount by notificationViewModel.unreadCount.collectAsState()
     val unreadMessageCount by chatViewModel.unreadMessageCount.collectAsState()
+    // Öğrencinin bekleyen ders davetleri: uygulama içi canlı dinleyici (Cloud Functions yok)
+    val pendingLessonInvites by androidx.compose.runtime.remember(currentUser?.uid, currentUser?.isTeacher) {
+        val u = currentUser
+        if (u == null || u.uid.isEmpty() || u.isTeacher) kotlinx.coroutines.flow.flowOf(0)
+        else com.cotx.app.data.repository.ScheduleRepository().listenStudentLessons(u.uid)
+            .map { list -> list.count { it.status == com.cotx.app.data.model.LessonConstants.LESSON_INVITED } }
+    }.collectAsState(initial = 0)
     val context = androidx.compose.ui.platform.LocalContext.current
 
     androidx.compose.runtime.LaunchedEffect(currentUser?.uid) {
@@ -134,7 +144,7 @@ fun CotxNavGraph(
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
         Screen.TeacherPanel.route, Screen.TeacherRequests.route, Screen.TeacherListings.route,
-        Screen.ListingForm.route -> CotxBottomTab.HOME
+        Screen.ListingForm.route, Screen.MyLessons.route, Screen.ScheduleLesson.route -> CotxBottomTab.HOME
         Screen.Feed.route, Screen.AddQuestion.route, Screen.QuestionDetail.route,
         Screen.LikedUsers.route, Screen.FollowList.route -> CotxBottomTab.EXPLORE
         Screen.Messages.route, Screen.DirectMessage.route -> CotxBottomTab.MESSAGES
@@ -211,7 +221,8 @@ fun CotxNavGraph(
                 },
                 onNavigateToTeacherExplore = if (user.isTeacher) null else {
                     { navController.navigate(Screen.TeacherExplore.route) }
-                }
+                },
+                pendingLessonInvites = pendingLessonInvites
             )
         }
 
@@ -224,6 +235,47 @@ fun CotxNavGraph(
                 onOpenListing = { navController.navigate(Screen.ListingDetail.createRoute(it)) },
                 onOpenRequest = { navController.navigate(Screen.LessonRequestDetail.createRoute(it)) },
                 onCreateRequest = { navController.navigate(Screen.LessonRequestForm.route) },
+                onNavigateBack = { navController.popBackStack() },
+                pendingLessonInvites = pendingLessonInvites,
+                onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) }
+            )
+        }
+
+        // ---------- Ders programı (v2 Aşama 4) ----------
+        composable(Screen.MyLessons.route) {
+            val user = currentUser ?: return@composable
+            MyLessonsScreen(
+                viewer = user,
+                onScheduleLesson = if (user.isTeacher && user.teacherVerified) {
+                    { navController.navigate(Screen.ScheduleLesson.createRoute()) }
+                } else null,
+                onReschedule = { navController.navigate(Screen.ScheduleLesson.createRoute(lessonId = it)) },
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
+                onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.ScheduleLesson.route,
+            arguments = listOf(
+                navArgument("studentId") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("lessonId") { type = NavType.StringType; nullable = true; defaultValue = null }
+            )
+        ) { backStackEntry ->
+            val user = currentUser ?: return@composable
+            ScheduleLessonScreen(
+                teacher = user,
+                presetStudentId = backStackEntry.arguments?.getString("studentId"),
+                lessonId = backStackEntry.arguments?.getString("lessonId"),
+                onDone = {
+                    // Derslerim'e dön; sohbetten gelindiyse Derslerim'i aç
+                    if (!navController.popBackStack(Screen.MyLessons.route, inclusive = false)) {
+                        navController.navigate(Screen.MyLessons.route) {
+                            popUpTo(Screen.ScheduleLesson.route) { inclusive = true }
+                        }
+                    }
+                },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -373,6 +425,9 @@ fun CotxNavGraph(
                 onNavigateToReportUser = { targetId, name ->
                     navController.navigate(Screen.ReportUser.createRoute(targetId, name))
                 },
+                onScheduleLesson = if (user.isTeacher && user.teacherVerified) {
+                    { studentId -> navController.navigate(Screen.ScheduleLesson.createRoute(studentId = studentId)) }
+                } else null,
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -560,6 +615,7 @@ fun CotxNavGraph(
                 },
                 onNavigateToLesson = { type, targetId ->
                     val route = when (type) {
+                        in com.cotx.app.data.model.LessonConstants.SCHEDULE_NOTIFICATIONS -> Screen.MyLessons.route
                         com.cotx.app.data.model.LessonConstants.NOTIF_OFFER,
                         com.cotx.app.data.model.LessonConstants.NOTIF_OFFER_ACCEPTED -> Screen.LessonRequestDetail.createRoute(targetId)
                         else -> Screen.ListingDetail.createRoute(targetId)
@@ -772,7 +828,8 @@ fun CotxNavGraph(
                 },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) },
                 onOpenLessonRequests = { navController.navigate(Screen.TeacherRequests.route) },
-                onOpenMyListings = { navController.navigate(Screen.TeacherListings.route) }
+                onOpenMyListings = { navController.navigate(Screen.TeacherListings.route) },
+                onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) }
             )
         }
 

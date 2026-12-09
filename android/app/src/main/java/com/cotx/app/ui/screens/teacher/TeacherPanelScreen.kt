@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Payments
@@ -50,7 +51,8 @@ fun TeacherPanelScreen(
     onNavigateToNotifications: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onOpenLessonRequests: () -> Unit = {},
-    onOpenMyListings: () -> Unit = {}
+    onOpenMyListings: () -> Unit = {},
+    onOpenMyLessons: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -116,6 +118,7 @@ fun TeacherPanelScreen(
                 Text("Özel Ders", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 PanelActionRow(Icons.Default.Inbox, "Özel ders talepleri", "Öğrencilerin açtığı talepleri gör ve teklif ver", onOpenLessonRequests)
                 PanelActionRow(Icons.Default.Campaign, "İlanlarım", "Ders ilanı aç, başvuruları yönet", onOpenMyListings)
+                PanelActionRow(Icons.Default.EventNote, "Derslerim", "Ders planla, davetleri ve ders programını gör", onOpenMyLessons)
             }
 
             Text("Yakında", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))

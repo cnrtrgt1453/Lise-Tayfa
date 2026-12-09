@@ -53,7 +53,9 @@ fun FeedScreen(
     onNavigateToDMList: () -> Unit,
     onNavigateToLikedUsers: (questionId: String) -> Unit = {},
     // Yalnızca öğrencilerde verilir: üst çubukta "Özel Ders" girişi (öğretmenler, ilanlar, talepler)
-    onNavigateToTeacherExplore: (() -> Unit)? = null
+    onNavigateToTeacherExplore: (() -> Unit)? = null,
+    // Öğrencinin bekleyen ders davetleri (v2 Aşama 4): "Özel Ders" düğmesinde rozet
+    pendingLessonInvites: Int = 0
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -118,12 +120,16 @@ fun FeedScreen(
                 actions = {
                     if (onNavigateToTeacherExplore != null) {
                         TextButton(onClick = onNavigateToTeacherExplore) {
-                            Icon(
-                                androidx.compose.material.icons.Icons.Default.School,
-                                contentDescription = null,
-                                tint = PrimaryPurple,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            BadgedBox(badge = {
+                                if (pendingLessonInvites > 0) Badge { Text(pendingLessonInvites.toString()) }
+                            }) {
+                                Icon(
+                                    androidx.compose.material.icons.Icons.Default.School,
+                                    contentDescription = null,
+                                    tint = PrimaryPurple,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Özel Ders", color = PrimaryPurple, fontWeight = FontWeight.Bold)
                         }

@@ -44,7 +44,28 @@ object LessonConstants {
     const val NOTIF_OFFER_ACCEPTED = "LESSON_OFFER_ACCEPTED"
     const val NOTIF_APPLICATION = "LISTING_APPLICATION"
     const val NOTIF_APPLICATION_ACCEPTED = "LISTING_APPLICATION_ACCEPTED"
-    val LESSON_NOTIFICATIONS = setOf(NOTIF_OFFER, NOTIF_OFFER_ACCEPTED, NOTIF_APPLICATION, NOTIF_APPLICATION_ACCEPTED)
+    const val NOTIF_LESSON_INVITE = "LESSON_INVITE"
+    const val NOTIF_LESSON_ACCEPTED = "LESSON_ACCEPTED"
+    const val NOTIF_LESSON_DECLINED = "LESSON_DECLINED"
+    const val NOTIF_LESSON_CANCELLED = "LESSON_CANCELLED"
+    /** Ders bildirimleri "Derslerim" ekranını açar */
+    val SCHEDULE_NOTIFICATIONS = setOf(NOTIF_LESSON_INVITE, NOTIF_LESSON_ACCEPTED, NOTIF_LESSON_DECLINED, NOTIF_LESSON_CANCELLED)
+    val LESSON_NOTIFICATIONS = setOf(NOTIF_OFFER, NOTIF_OFFER_ACCEPTED, NOTIF_APPLICATION, NOTIF_APPLICATION_ACCEPTED) + SCHEDULE_NOTIFICATIONS
+
+    // Ders (oturum) durumları — v2 Aşama 4
+    const val LESSON_INVITED = "invited"
+    const val LESSON_ACCEPTED = "accepted"
+    const val LESSON_DECLINED = "declined"
+    const val LESSON_CANCELLED = "cancelled"
+    const val LESSON_DONE = "done"
+
+    val DURATIONS = listOf(45, 60, 90, 120)
+    /** Haftalık tekrar seçenekleri (kaç hafta) */
+    val REPEAT_WEEKS = listOf(1, 4, 8, 12)
+    const val MAX_REPEAT = 12
+    /** Ders en fazla bu kadar gün ileriye ya da geriye planlanabilir (kurallarla aynı) */
+    const val MAX_DAYS_AHEAD = 365
+    const val MAX_DAYS_BACK = 30
 
     fun feeRange(min: Int, max: Int) = if (min == max) "$min ₺/saat" else "$min–$max ₺/saat"
 }
@@ -106,3 +127,32 @@ data class ListingApplication(
     val status: String = LessonConstants.STATUS_PENDING,
     val createdAt: Date? = null
 )
+
+/**
+ * Tek bir ders oturumu (v2 Aşama 4). Öğretmen davet eder (status = invited),
+ * öğrenci kabul ya da reddeder. Haftalık tekrar seçilirse her hafta için ayrı belge
+ * oluşur; aynı seriden olanlar seriesId'yi paylaşır.
+ * fee: bu dersin toplam ücreti (₺). Aylık kazanç, "done" derslerin ücret toplamıdır.
+ */
+data class Lesson(
+    val id: String = "",
+    val teacherId: String = "",
+    val teacherName: String = "",
+    val teacherPhotoUrl: String = "",
+    val studentId: String = "",
+    val studentName: String = "",
+    val studentPhotoUrl: String = "",
+    val subject: String = "",
+    val startAt: Date? = null,
+    val durationMinutes: Int = 60,
+    val fee: Int = 0,
+    val lessonMode: String = LessonConstants.MODE_ONLINE,
+    val note: String = "",
+    val status: String = LessonConstants.LESSON_INVITED,
+    val seriesId: String = "",
+    val cancelledBy: String = "",
+    val createdAt: Date? = null
+) {
+    @get:com.google.firebase.firestore.Exclude
+    val endAt: Date? get() = startAt?.let { Date(it.time + durationMinutes * 60_000L) }
+}
