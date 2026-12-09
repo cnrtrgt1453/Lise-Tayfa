@@ -38,6 +38,8 @@ fun AddQuestionScreen(
     viewModel: AddQuestionViewModel,
     currentUser: UserSummary,
     examType: String,
+    // Öğretmenler yardım istemez: yalnızca taktik / soru tipi paylaşır
+    isTeacher: Boolean = false,
     onNavigateBack: () -> Unit,
     onQuestionUploaded: () -> Unit
 ) {
@@ -47,7 +49,7 @@ fun AddQuestionScreen(
     var selectedSubject by remember { mutableStateOf(subjects.firstOrNull() ?: "Matematik") }
     var topic by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var selectedMode by remember { mutableStateOf("Yardım İstiyorum") }
+    var selectedMode by remember(isTeacher) { mutableStateOf(if (isTeacher) "Taktik / Soru Tipi" else "Yardım İstiyorum") }
 
     val uiState by viewModel.uiState.collectAsState()
 
@@ -164,7 +166,7 @@ fun AddQuestionScreen(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { if (it.length <= 500) description = it },
-                    label = { Text("Açıklama / Anlamadığın Kısım") },
+                    label = { Text(if (isTeacher) "Açıklama" else "Açıklama / Anlamadığın Kısım") },
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.Text
@@ -186,24 +188,26 @@ fun AddQuestionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Mode Selection: "Yardım İstiyorum" vs "Taktik"
-            Text("Paylaşım Modu", style = MaterialTheme.typography.titleMedium)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FilterChip(
-                    selected = selectedMode == "Yardım İstiyorum",
-                    onClick = { selectedMode = "Yardım İstiyorum" },
-                    label = { Text("🆘 Yardım İstiyorum") },
-                    modifier = Modifier.weight(1f)
-                )
-                FilterChip(
-                    selected = selectedMode == "Taktik / Soru Tipi",
-                    onClick = { selectedMode = "Taktik / Soru Tipi" },
-                    label = { Text("💡 Taktik Paylaşıyorum") },
-                    modifier = Modifier.weight(1f)
-                )
+            // Mode Selection: "Yardım İstiyorum" vs "Taktik" (öğretmende yalnızca Taktik, seçim gösterilmez)
+            if (!isTeacher) {
+                Text("Paylaşım Modu", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    FilterChip(
+                        selected = selectedMode == "Yardım İstiyorum",
+                        onClick = { selectedMode = "Yardım İstiyorum" },
+                        label = { Text("🆘 Yardım İstiyorum") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = selectedMode == "Taktik / Soru Tipi",
+                        onClick = { selectedMode = "Taktik / Soru Tipi" },
+                        label = { Text("💡 Taktik Paylaşıyorum") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(24.dp))

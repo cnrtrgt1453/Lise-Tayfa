@@ -210,6 +210,7 @@ fun CotxNavGraph(
                 viewModel = addQuestionViewModel,
                 currentUser = UserSummary(id = user.uid, displayName = user.displayName, avatarUrl = user.photoUrl),
                 examType = user.examType,
+                isTeacher = user.isTeacher,
                 onNavigateBack = { navController.popBackStack() },
                 onQuestionUploaded = {
                     feedViewModel.loadFeed()
