@@ -58,6 +58,8 @@ import com.cotx.app.viewmodel.NotificationViewModel
 fun CotxNavGraph(
     navController: NavHostController,
     initialQuestionId: String? = null,
+    // Ders hatırlatıcısı bildirimine dokunulunca artar → Derslerim açılır
+    openLessonsRequest: Int = 0,
     authViewModel: AuthViewModel = viewModel(),
     feedViewModel: FeedViewModel = viewModel(),
     addQuestionViewModel: AddQuestionViewModel = viewModel(),
@@ -68,13 +70,24 @@ fun CotxNavGraph(
     val unreadNotificationCount by notificationViewModel.unreadCount.collectAsState()
     val unreadMessageCount by chatViewModel.unreadMessageCount.collectAsState()
     // Öğrencinin bekleyen ders davetleri: uygulama içi canlı dinleyici (Cloud Functions yok)
-    val pendingLessonInvites by androidx.compose.runtime.remember(currentUser?.uid, currentUser?.isTeacher) {
+    // Kullanıcının dersleri, uygulama içi canlı dinleyiciyle (Cloud Functions yok):
+    // öğrencide bekleyen davet rozeti, iki tarafta da 15 dk önce ders hatırlatıcısı
+    val myLessons by androidx.compose.runtime.remember(currentUser?.uid, currentUser?.role, currentUser?.teacherVerified) {
         val u = currentUser
-        if (u == null || u.uid.isEmpty() || u.isTeacher) kotlinx.coroutines.flow.flowOf(0)
-        else com.cotx.app.data.repository.ScheduleRepository().listenStudentLessons(u.uid)
-            .map { list -> list.count { it.status == com.cotx.app.data.model.LessonConstants.LESSON_INVITED } }
-    }.collectAsState(initial = 0)
+        val canHaveLessons = u != null && u.uid.isNotEmpty() && (!u.isTeacher || u.teacherVerified)
+        if (!canHaveLessons) kotlinx.coroutines.flow.flowOf<List<com.cotx.app.data.model.Lesson>?>(null)
+        else com.cotx.app.data.repository.ScheduleRepository().listenLessons(u!!).map<List<com.cotx.app.data.model.Lesson>, List<com.cotx.app.data.model.Lesson>?> { it }
+    }.collectAsState(initial = null)
+    val pendingLessonInvites = if (currentUser?.isTeacher == true) 0
+        else myLessons.orEmpty().count { it.status == com.cotx.app.data.model.LessonConstants.LESSON_INVITED }
     val context = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.LaunchedEffect(myLessons) {
+        val list = myLessons
+        val uid = currentUser?.uid
+        if (list != null && !uid.isNullOrEmpty()) com.cotx.app.reminder.LessonReminders.sync(context, uid, list)
+    }
+    // Ders hatırlatıcısına dokunulduysa, ana ekran (Panel/akış) kurulduktan sonra bir kez Derslerim'i aç
+    var handledOpenLessons by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
 
     androidx.compose.runtime.LaunchedEffect(currentUser?.uid) {
         val uid = currentUser?.uid ?: ""
@@ -142,6 +155,17 @@ fun CotxNavGraph(
     // Profil, bildirimler ve ayarlar açık kalır. Bu kısıtlama arayüz düzeyindedir; özel ders talepleri gibi
     // yalnızca onaylı öğretmenlere açık veriler ayrıca firestore.rules ile korunur.
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
+    androidx.compose.runtime.LaunchedEffect(openLessonsRequest, currentBackStackEntry?.destination?.route, currentUser?.uid) {
+        val user = currentUser ?: return@LaunchedEffect
+        if (openLessonsRequest <= handledOpenLessons) return@LaunchedEffect
+        // Açılışta giriş ekranı ana ekrana yönlendirip yığını sıfırlıyor; rota yerleşene kadar bekle
+        // (rota değişirse bu efekt iptal olup yeniden başlar)
+        kotlinx.coroutines.delay(800)
+        if (currentBackStackEntry?.destination?.route == homeRouteFor(user)) {
+            handledOpenLessons = openLessonsRequest
+            navController.navigate(Screen.MyLessons.route)
+        }
+    }
     val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
         Screen.TeacherPanel.route, Screen.TeacherRequests.route, Screen.TeacherListings.route,
         Screen.ListingForm.route, Screen.MyLessons.route, Screen.ScheduleLesson.route,
@@ -548,12 +572,14 @@ fun CotxNavGraph(
                 },
                 onDeleteAccount = {
                     authViewModel.deleteAccount {
+                        com.cotx.app.reminder.LessonReminders.clear(context)
                         navController.navigate(Screen.Login.route) {
                             popUpTo(0) { inclusive = true }
                         }
                     }
                 },
                 onLogout = {
+                    com.cotx.app.reminder.LessonReminders.clear(context)
                     authViewModel.logout()
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }
@@ -751,6 +777,7 @@ fun CotxNavGraph(
                     navController.navigate(Screen.TeacherOnboarding.route)
                 },
                 onLogout = {
+                    com.cotx.app.reminder.LessonReminders.clear(context)
                     authViewModel.logout()
                     navController.navigate(Screen.Login.route) {
                         popUpTo(0) { inclusive = true }

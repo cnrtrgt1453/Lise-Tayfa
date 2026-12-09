@@ -8,6 +8,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -163,4 +165,29 @@ fun formatLessonDate(date: Date?): String =
 fun locationText(mode: String, city: String, district: String = ""): String {
     val place = listOf(city, district).filter { it.isNotBlank() }.joinToString(" / ")
     return if (place.isEmpty()) LessonConstants.modeLabel(mode) else "${LessonConstants.modeLabel(mode)} · $place"
+}
+
+/** "Dersten 15 dk önce hatırlat" anahtarı (v2 Aşama 6); ayar cihazda saklanır */
+@Composable
+fun ReminderToggleRow(modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var enabled by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(com.cotx.app.reminder.LessonReminders.isEnabled(context)) }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f)) {
+            Text("Ders hatırlatıcısı", fontWeight = FontWeight.SemiBold)
+            Text(
+                "Kabul edilen derslerden ${com.cotx.app.reminder.LessonReminders.LEAD_MINUTES} dakika önce bildirim gelir",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = {
+                enabled = it
+                com.cotx.app.reminder.LessonReminders.setEnabled(context, it)
+            },
+            colors = SwitchDefaults.colors(checkedTrackColor = PrimaryPurple)
+        )
+    }
 }

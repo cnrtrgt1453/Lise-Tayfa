@@ -134,8 +134,9 @@ fun TeacherPanelScreen(
                 PanelActionRow(Icons.Default.Payments, "Aylık kazanç", "Yapıldı işaretlediğin derslere göre kazancın", onOpenEarnings)
             }
 
-            Text("Yakında", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            ComingSoonRow(Icons.Default.NotificationsActive, "Ders hatırlatıcısı", "Dersten 15 dakika önce telefonuna bildirim gelsin")
+            if (user.teacherVerified) {
+                com.cotx.app.ui.screens.lesson.ReminderToggleRow()
+            }
         }
     }
 }

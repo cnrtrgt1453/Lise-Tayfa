@@ -18,7 +18,7 @@ import java.util.UUID
 /**
  * Ders programı (v2 Aşama 4): öğretmen, iletişim izni olan bir öğrenciye ders daveti gönderir;
  * öğrenci kabul ya da reddeder. Yetkiler firestore.rules 11. bölümde.
- * Cloud Functions yok: öğrenci davetleri uygulama içi dinleyiciyle (listenStudentLessons) ve
+ * Cloud Functions yok: öğrenci davetleri uygulama içi dinleyiciyle (listenLessons) ve
  * istemcinin yazdığı bildirimle görür. Sorgular tek eşitlik filtresi kullanır (bileşik indeks gerekmez).
  */
 class ScheduleRepository(
@@ -110,15 +110,16 @@ class ScheduleRepository(
             .sortedBy { it.startAt }
     }
 
-    /** Öğrencinin derslerini canlı dinler (davet rozeti ve Derslerim ekranı için) */
-    fun listenStudentLessons(studentId: String): Flow<List<Lesson>> = callbackFlow {
-        val registration = lessons.whereEqualTo("studentId", studentId)
+    /**
+     * Kullanıcının derslerini canlı dinler: öğrencide davet rozeti, iki tarafta da ders hatırlatıcısı için.
+     * Hata olursa (ör. bağlantı) hiçbir şey göndermez; böylece kurulu hatırlatmalar yanlışlıkla silinmez.
+     */
+    fun listenLessons(user: User): Flow<List<Lesson>> = callbackFlow {
+        val field = if (user.isTeacher) "teacherId" else "studentId"
+        val registration = lessons.whereEqualTo(field, user.uid)
             .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    trySend(emptyList())
-                    return@addSnapshotListener
-                }
-                trySend(snapshot?.toObjects(Lesson::class.java).orEmpty())
+                if (error != null || snapshot == null) return@addSnapshotListener
+                trySend(snapshot.toObjects(Lesson::class.java))
             }
         awaitClose { registration.remove() }
     }

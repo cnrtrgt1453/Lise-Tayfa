@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Ders hatırlatıcısı: yeniden başlatmadan sonra alarmları tekrar kurmak için -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".CotxApplication"
@@ -39,6 +41,19 @@
                 <action android:name="com.google.firebase.MESSAGING_EVENT" />
             </intent-filter>
         </service>
+
+        <!-- Ders hatırlatıcısı (v2 Aşama 6) -->
+        <receiver
+            android:name=".reminder.LessonReminderReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".reminder.LessonReminderBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Kamera ile çekilen belge fotoğrafının kaydedileceği geçici dosyayı kamera uygulamasıyla paylaşmak için -->
         <provider

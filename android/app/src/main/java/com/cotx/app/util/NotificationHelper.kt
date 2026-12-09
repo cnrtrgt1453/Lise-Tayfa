@@ -20,6 +20,8 @@ object NotificationHelper {
 
     const val EXTRA_QUESTION_ID = "extra_question_id"
     const val EXTRA_NOTIFICATION_TYPE = "extra_notification_type"
+    /** Ders hatırlatıcısından açılınca Derslerim ekranına git */
+    const val EXTRA_OPEN_LESSONS = "extra_open_lessons"
 
     /**
      * Creates notification channel for Android 8.0 (API 26) and above.

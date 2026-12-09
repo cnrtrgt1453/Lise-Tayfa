@@ -141,6 +141,7 @@ fun MyLessonsScreen(
                     text = { Text(if (upcoming.isEmpty()) "Yaklaşan" else "Yaklaşan (${upcoming.size})") })
                 Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Geçmiş") })
             }
+            ReminderToggleRow(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp))
             Box(Modifier.fillMaxSize()) {
                 when {
                     isLoading -> CircularProgressIndicator(color = PrimaryPurple, modifier = Modifier.align(Alignment.Center))

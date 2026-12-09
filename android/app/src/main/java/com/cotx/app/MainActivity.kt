@@ -31,6 +31,8 @@ class MainActivity : ComponentActivity() {
         }
 
     private var targetQuestionId by mutableStateOf<String?>(null)
+    // Ders hatırlatıcısına dokunulduğunda artan sayaç: NavGraph Derslerim'i açar
+    private var openLessonsRequest by mutableStateOf(0)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -39,6 +41,7 @@ class MainActivity : ComponentActivity() {
         if (!qId.isNullOrEmpty()) {
             targetQuestionId = qId
         }
+        if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_LESSONS, false)) openLessonsRequest++
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,9 +49,13 @@ class MainActivity : ComponentActivity() {
 
         // Extract question ID from notification intent if launched from notification
         targetQuestionId = intent?.getStringExtra(NotificationHelper.EXTRA_QUESTION_ID)
+        if (intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_LESSONS, false) == true) openLessonsRequest++
 
         // Create system notification channel
         NotificationHelper.createNotificationChannel(this)
+        com.cotx.app.reminder.LessonReminders.createChannel(this)
+        // Kayıtlı ders hatırlatmalarını yeniden kur (ör. uygulama zorla durdurulduysa)
+        com.cotx.app.reminder.LessonReminders.reschedule(this)
 
         // Request POST_NOTIFICATIONS permission on Android 13+ (API 33+)
         checkAndRequestNotificationPermission()
@@ -63,7 +70,11 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     val navController = rememberNavController()
-                    CotxNavGraph(navController = navController, initialQuestionId = targetQuestionId)
+                    CotxNavGraph(
+                        navController = navController,
+                        initialQuestionId = targetQuestionId,
+                        openLessonsRequest = openLessonsRequest
+                    )
                 }
             }
         }
