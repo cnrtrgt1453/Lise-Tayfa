@@ -51,7 +51,9 @@ fun FeedScreen(
     onNavigateToProfile: (userId: String?) -> Unit,
     onNavigateToNotifications: () -> Unit,
     onNavigateToDMList: () -> Unit,
-    onNavigateToLikedUsers: (questionId: String) -> Unit = {}
+    onNavigateToLikedUsers: (questionId: String) -> Unit = {},
+    // Yalnızca öğrencilerde verilir: üst çubukta "Öğretmen Bul" girişi
+    onNavigateToTeacherExplore: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
@@ -111,6 +113,20 @@ fun FeedScreen(
                                 color = PrimaryPurple
                             )
                         )
+                    }
+                },
+                actions = {
+                    if (onNavigateToTeacherExplore != null) {
+                        TextButton(onClick = onNavigateToTeacherExplore) {
+                            Icon(
+                                androidx.compose.material.icons.Icons.Default.School,
+                                contentDescription = null,
+                                tint = PrimaryPurple,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Öğretmen Bul", color = PrimaryPurple, fontWeight = FontWeight.Bold)
+                        }
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface)

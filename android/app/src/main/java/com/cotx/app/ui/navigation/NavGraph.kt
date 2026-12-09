@@ -31,6 +31,7 @@ import com.cotx.app.ui.screens.role.RoleSelectionScreen
 import com.cotx.app.ui.screens.admin.AdminTeachersScreen
 import com.cotx.app.data.repository.AdminRepository
 import com.cotx.app.ui.screens.teacher.TeacherPanelScreen
+import com.cotx.app.ui.screens.teacher.TeacherExploreScreen
 import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
 import com.cotx.app.ui.screens.teacher.TeacherVerificationGateScreen
 import com.cotx.app.ui.components.CotxBottomTab
@@ -200,7 +201,20 @@ fun CotxNavGraph(
                 },
                 onNavigateToLikedUsers = { questionId ->
                     navController.navigate(Screen.LikedUsers.createRoute(questionId))
+                },
+                onNavigateToTeacherExplore = if (user.isTeacher) null else {
+                    { navController.navigate(Screen.TeacherExplore.route) }
                 }
+            )
+        }
+
+        composable(Screen.TeacherExplore.route) {
+            TeacherExploreScreen(
+                viewer = currentUser,
+                onNavigateToProfile = { userId ->
+                    navController.navigate(Screen.Profile.createRoute(userId))
+                },
+                onNavigateBack = { navController.popBackStack() }
             )
         }
 
