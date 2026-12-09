@@ -21,6 +21,13 @@ service cloud.firestore {
         && get(path).data.get('teacherVerified', false) != true;
     }
 
+    // ORTAK: Profil fotoğrafı alanlarının üst sınırı.
+    // Storage'a yüklenemeyen fotoğraflar "data:image/jpeg;base64,..." olarak saklanır (ör. Storage'ı
+    // olmayan test projesi); bu metin 2000 karakteri aştığı için sınır yüksek tutulur.
+    function maxPhoto() {
+      return 400000;
+    }
+
     // ORTAK: Alan doğrulama yardımcıları
     // Alan yoksa geçerli sayılır; varsa metin olmalı ve en fazla `max` karakter olmalı
     function optionalString(data, field, max) {
@@ -73,7 +80,7 @@ service cloud.firestore {
 
       function validQuestionContent(d) {
         return optionalString(d, 'authorName', 100)
-          && optionalString(d, 'authorPhotoUrl', 2000)
+          && optionalString(d, 'authorPhotoUrl', maxPhoto())
           && optionalString(d, 'imageUrl', 1000000)
           && optionalString(d, 'examType', 30)
           && optionalString(d, 'subject', 50)
@@ -129,7 +136,7 @@ service cloud.firestore {
         function validSolutionContent(d) {
           return optionalString(d, 'contentText', 5000)
             && optionalString(d, 'authorName', 100)
-            && optionalString(d, 'authorPhotoUrl', 2000)
+            && optionalString(d, 'authorPhotoUrl', maxPhoto())
             && optionalString(d, 'solutionImageUrl', 1000000)
             && optionalString(d, 'replyToSolutionId', 100)
             && optionalString(d, 'replyToAuthorName', 100);
@@ -370,7 +377,7 @@ service cloud.firestore {
                     && request.resource.data.senderId == request.auth.uid
                     && requiredString(request.resource.data, 'text', 1, 2000)
                     && optionalString(request.resource.data, 'senderName', 100)
-                    && optionalString(request.resource.data, 'senderPhotoUrl', 2000);
+                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto());
       allow update, delete: if false;
     }
 
@@ -386,7 +393,7 @@ service cloud.firestore {
                     && request.resource.data.senderId == request.auth.uid
                     && requiredString(request.resource.data, 'text', 1, 5000)
                     && optionalString(request.resource.data, 'senderName', 100)
-                    && optionalString(request.resource.data, 'senderPhotoUrl', 2000);
+                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto());
       // 5 günlük otomatik temizlik iki katılımcı tarafından da yapılabildiği için
       allow delete: if isParticipant();
       allow update: if false;

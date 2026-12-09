@@ -261,7 +261,15 @@ fun QuestionDetailScreen(
                                                 replyToAuthorName = targetReply?.authorName,
                                                 imageUri = imageToSend,
                                                 context = context
-                                            )
+                                            ).onFailure { e ->
+                                                // Gönderilemeyen yanıt kaybolmasın: metni geri koy ve nedenini göster
+                                                if (solutionText.isEmpty()) solutionText = text
+                                                if (replyingToSolution == null) replyingToSolution = targetReply
+                                                if (selectedImageUri == null) selectedImageUri = imageToSend
+                                                val reason = if (e is IllegalArgumentException) e.message
+                                                    else "Yanıtın gönderilemedi. Bağlantını kontrol edip tekrar dene."
+                                                Toast.makeText(context, reason, Toast.LENGTH_LONG).show()
+                                            }
                                             loadData()
                                         }
                                     }
