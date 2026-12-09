@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.teacher
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -9,6 +10,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Inbox
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventNote
 import androidx.compose.material.icons.filled.Groups
@@ -52,7 +54,10 @@ fun TeacherPanelScreen(
     onNavigateToProfile: () -> Unit,
     onOpenLessonRequests: () -> Unit = {},
     onOpenMyListings: () -> Unit = {},
-    onOpenMyLessons: () -> Unit = {}
+    onOpenMyLessons: () -> Unit = {},
+    onOpenStudents: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onOpenEarnings: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -115,16 +120,22 @@ fun TeacherPanelScreen(
             }
 
             if (user.teacherVerified) {
+                PanelSummaryCard(user, onOpenCalendar = onOpenCalendar, onOpenEarnings = onOpenEarnings, onOpenMyLessons = onOpenMyLessons)
                 Text("Özel Ders", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                 PanelActionRow(Icons.Default.Inbox, "Özel ders talepleri", "Öğrencilerin açtığı talepleri gör ve teklif ver", onOpenLessonRequests)
                 PanelActionRow(Icons.Default.Campaign, "İlanlarım", "Ders ilanı aç, başvuruları yönet", onOpenMyListings)
                 PanelActionRow(Icons.Default.EventNote, "Derslerim", "Ders planla, davetleri ve ders programını gör", onOpenMyLessons)
             }
 
+            if (user.teacherVerified) {
+                Text("Program ve Kazanç", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                PanelActionRow(Icons.Default.Groups, "Öğrencilerim", "Özel ders verdiğin öğrenciler ve sıradaki dersleri", onOpenStudents)
+                PanelActionRow(Icons.Default.CalendarMonth, "Haftalık takvim", "Hangi gün, hangi saatte dersin var", onOpenCalendar)
+                PanelActionRow(Icons.Default.Payments, "Aylık kazanç", "Yapıldı işaretlediğin derslere göre kazancın", onOpenEarnings)
+            }
+
             Text("Yakında", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
-            ComingSoonRow(Icons.Default.Groups, "Öğrencilerim", "Özel ders verdiğin öğrenciler ve ders programları")
-            ComingSoonRow(Icons.Default.CalendarMonth, "Haftalık takvim", "Hangi gün, hangi saatte dersin var")
-            ComingSoonRow(Icons.Default.Payments, "Aylık kazanç", "Yaptığın derslere göre bu ayki kazancın")
+            ComingSoonRow(Icons.Default.NotificationsActive, "Ders hatırlatıcısı", "Dersten 15 dakika önce telefonuna bildirim gelsin")
         }
     }
 }
@@ -214,6 +225,53 @@ private fun ComingSoonRow(icon: ImageVector, title: String, subtitle: String) {
         Column {
             Text(title, fontWeight = FontWeight.SemiBold)
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Bu hafta ders sayısı, bu ay kazanç ve onay bekleyen davetler (v2 Aşama 5) */
+@Composable
+private fun PanelSummaryCard(user: User, onOpenCalendar: () -> Unit, onOpenEarnings: () -> Unit, onOpenMyLessons: () -> Unit) {
+    val (lessons, isLoadingLessons, loadError) = com.cotx.app.ui.screens.schedule.rememberLessons(user)
+    // Yüklenemezse sıfır yerine "–" göster
+    val isLoading = isLoadingLessons
+    val failed = loadError != null
+    val now = remember(lessons) { java.util.Date() }
+    val weekStart = remember { com.cotx.app.util.LessonStats.weekStart() }
+    val weekEnd = remember(weekStart) { com.cotx.app.util.LessonStats.addDays(weekStart, 7) }
+    val month = remember { com.cotx.app.util.LessonStats.monthRange() }
+    val weekCount = lessons.count {
+        it.status in listOf(com.cotx.app.data.model.LessonConstants.LESSON_ACCEPTED, com.cotx.app.data.model.LessonConstants.LESSON_DONE) &&
+            com.cotx.app.util.LessonStats.inRange(it, weekStart, weekEnd)
+    }
+    val summary = remember(lessons) { com.cotx.app.util.LessonStats.monthSummary(lessons, month.first, month.second, now) }
+    val pending = lessons.count { it.status == com.cotx.app.data.model.LessonConstants.LESSON_INVITED }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        SummaryTile("Bu hafta", if (isLoading) "…" else if (failed) "–" else "$weekCount ders", PrimaryPurple, Modifier.weight(1f), onOpenCalendar)
+        SummaryTile("Bu ay", if (isLoading) "…" else if (failed) "–" else com.cotx.app.util.LessonStats.formatMoney(summary.earned), AccentTeal, Modifier.weight(1f), onOpenEarnings)
+        SummaryTile("Onay bekleyen", if (isLoading) "…" else if (failed) "–" else "$pending", SecondaryOrange, Modifier.weight(1f), onOpenMyLessons)
+    }
+    if (!isLoading && summary.unmarkedCount > 0) {
+        Text(
+            "${summary.unmarkedCount} dersin saati geçti; yapıldıysa Derslerim'den işaretle.",
+            style = MaterialTheme.typography.bodySmall,
+            color = SecondaryOrange,
+            modifier = Modifier.clickable(onClick = onOpenMyLessons)
+        )
+    }
+}
+
+@Composable
+private fun SummaryTile(label: String, value: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f)),
+        modifier = modifier.clickable(onClick = onClick)
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontWeight = FontWeight.Black, color = color, style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
     }
 }

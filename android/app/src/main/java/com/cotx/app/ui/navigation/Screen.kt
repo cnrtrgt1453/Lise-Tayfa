@@ -52,6 +52,9 @@ sealed class Screen(val route: String) {
         fun createRoute(listingId: String? = null) = if (listingId.isNullOrEmpty()) "listing_form" else "listing_form?listingId=$listingId"
     }
     object MyLessons : Screen("my_lessons")
+    object TeacherStudents : Screen("teacher_students")
+    object WeeklyCalendar : Screen("weekly_calendar")
+    object Earnings : Screen("earnings")
     object ScheduleLesson : Screen("schedule_lesson?studentId={studentId}&lessonId={lessonId}") {
         fun createRoute(studentId: String? = null, lessonId: String? = null): String {
             val params = listOfNotNull(

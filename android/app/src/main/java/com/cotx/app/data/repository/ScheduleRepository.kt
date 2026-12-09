@@ -205,6 +205,54 @@ class ScheduleRepository(
             .sortedBy { it.displayName.lowercase(Locale("tr", "TR")) }
     }
 
+    // ---------------- Herkese açık takvim (v2 Aşama 5) ----------------
+
+    data class BusySlot(val startAt: Date, val durationMinutes: Int) {
+        val endAt: Date get() = Date(startAt.time + durationMinutes * 60_000L)
+    }
+
+    /**
+     * Öğretmenin dolu saatlerini teacher_calendars/{uid} belgesine yazar (öğrenci adı ya da ders bilgisi yok).
+     * Takvim gizliyse belgeyi siler. Öğretmenin ders listesi her yüklendiğinde çağrılır; değişiklik yoksa yazmaz.
+     */
+    suspend fun syncPublicCalendar(teacher: User, lessons: List<Lesson>) {
+        if (!teacher.isTeacher || teacher.uid.isEmpty()) return
+        runCatching {
+            val ref = firestore.collection(CALENDARS).document(teacher.uid)
+            if (!teacher.publicSchedule) {
+                if (lastCalendarSignature[teacher.uid] != "") {
+                    ref.delete().await()
+                    lastCalendarSignature[teacher.uid] = ""
+                }
+                return
+            }
+            val now = System.currentTimeMillis()
+            val slots = lessons
+                .filter { it.status == LessonConstants.LESSON_INVITED || it.status == LessonConstants.LESSON_ACCEPTED }
+                .filter { l -> l.startAt != null && l.endAt!!.time > now && l.startAt.time < now + CALENDAR_DAYS * DAY_MS }
+                .sortedBy { it.startAt }
+                .take(MAX_SLOTS)
+                .map { mapOf("startAt" to Timestamp(it.startAt!!), "durationMinutes" to it.durationMinutes) }
+            val signature = slots.joinToString { "${(it["startAt"] as Timestamp).seconds}/${it["durationMinutes"]}" } + "#"
+            if (lastCalendarSignature[teacher.uid] == signature) return
+            ref.set(mapOf("slots" to slots, "updatedAt" to FieldValue.serverTimestamp())).await()
+            lastCalendarSignature[teacher.uid] = signature
+        }
+    }
+
+    /** Takvimi herkese açık öğretmenin önümüzdeki günlerdeki dolu saatleri; kapalıysa ya da yoksa boş */
+    suspend fun getPublicBusySlots(teacherId: String): Result<List<BusySlot>> = runCatching {
+        val doc = firestore.collection(CALENDARS).document(teacherId).get().await()
+        @Suppress("UNCHECKED_CAST")
+        val raw = doc.get("slots") as? List<Map<String, Any?>> ?: emptyList()
+        val now = System.currentTimeMillis()
+        raw.mapNotNull { m ->
+            val ts = m["startAt"] as? Timestamp ?: return@mapNotNull null
+            val dur = (m["durationMinutes"] as? Number)?.toInt() ?: return@mapNotNull null
+            BusySlot(ts.toDate(), dur)
+        }.filter { it.endAt.time > now }.sortedBy { it.startAt }
+    }
+
     private suspend fun notify(to: String, from: User, type: String, targetId: String, message: String) {
         // Bildirim gönderilemese de asıl işlem geçerlidir
         runCatching {
@@ -223,6 +271,11 @@ class ScheduleRepository(
 
     companion object {
         const val LESSONS = "lessons"
+        const val CALENDARS = "teacher_calendars"
+        const val CALENDAR_DAYS = 28
+        const val MAX_SLOTS = 150
+        /** Son yazılan takvim özeti (gereksiz yazmayı önler) */
+        private val lastCalendarSignature = java.util.concurrent.ConcurrentHashMap<String, String>()
         const val DAY_MS = 24L * 60 * 60 * 1000
         const val WEEK_MS = 7 * DAY_MS
 

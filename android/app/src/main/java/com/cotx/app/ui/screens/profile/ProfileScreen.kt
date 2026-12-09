@@ -548,6 +548,13 @@ fun ProfileScreen(
                 }
             }
 
+            // 2c. Herkese açık ders takvimi (v2 Aşama 5): yalnızca dolu saatler
+            if (displayedUser.isTeacher && displayedUser.teacherVerified && displayedUser.publicSchedule) {
+                item(key = "public_schedule_${displayedUser.uid}") {
+                    com.cotx.app.ui.screens.schedule.PublicScheduleCard(teacherId = displayedUser.uid)
+                }
+            }
+
             // 2b. Öğretmen önyazısı ve sosyal medya bağlantıları
             if (displayedUser.isTeacher && (displayedUser.teacherAbout.isNotEmpty() || displayedUser.socialLinks.isNotEmpty())) {
                 item {

@@ -691,6 +691,23 @@ service cloud.firestore {
                     && resource.data.status in ['invited', 'declined', 'cancelled'];
     }
 
+    // 12. HERKESE AÇIK ÖĞRETMEN TAKVİMİ (teacher_calendars) — v2 Aşama 5
+    // Öğretmenin önümüzdeki haftalardaki dolu saatleri: yalnızca başlangıç ve süre (öğrenci/ders bilgisi yok).
+    // Öğretmen "takvimimi herkese göster" dediyse giriş yapmış herkes okur; yazan yalnızca öğretmenin kendisi.
+    match /teacher_calendars/{teacherId} {
+      allow read: if request.auth != null
+                  && (request.auth.uid == teacherId
+                      || get(/databases/$(database)/documents/users/$(teacherId)).data.get('publicSchedule', false) == true);
+      allow create, update: if request.auth != null
+                            && request.auth.uid == teacherId
+                            && roleOf(teacherId) == 'teacher'
+                            && request.resource.data.keys().hasOnly(['slots', 'updatedAt'])
+                            && request.resource.data.slots is list
+                            && request.resource.data.slots.size() <= 150
+                            && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && request.auth.uid == teacherId;
+    }
+
     // 7. YÖNETİCİLER (admins)
     // Kişi yalnızca kendi yönetici kaydının olup olmadığını okuyabilir; kimse uygulamadan yazamaz.
     match /admins/{adminId} {

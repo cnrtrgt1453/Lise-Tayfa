@@ -144,7 +144,8 @@ fun CotxNavGraph(
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
         Screen.TeacherPanel.route, Screen.TeacherRequests.route, Screen.TeacherListings.route,
-        Screen.ListingForm.route, Screen.MyLessons.route, Screen.ScheduleLesson.route -> CotxBottomTab.HOME
+        Screen.ListingForm.route, Screen.MyLessons.route, Screen.ScheduleLesson.route,
+        Screen.TeacherStudents.route, Screen.WeeklyCalendar.route, Screen.Earnings.route -> CotxBottomTab.HOME
         Screen.Feed.route, Screen.AddQuestion.route, Screen.QuestionDetail.route,
         Screen.LikedUsers.route, Screen.FollowList.route -> CotxBottomTab.EXPLORE
         Screen.Messages.route, Screen.DirectMessage.route -> CotxBottomTab.MESSAGES
@@ -252,6 +253,39 @@ fun CotxNavGraph(
                 onReschedule = { navController.navigate(Screen.ScheduleLesson.createRoute(lessonId = it)) },
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
                 onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
+                onNavigateBack = { navController.popBackStack() },
+                onOpenCalendar = { navController.navigate(Screen.WeeklyCalendar.route) }
+            )
+        }
+
+        // ---------- Öğretmen paneli: program ve kazanç (v2 Aşama 5) ----------
+        composable(Screen.TeacherStudents.route) {
+            val user = currentUser ?: return@composable
+            com.cotx.app.ui.screens.schedule.TeacherStudentsScreen(
+                teacher = user,
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
+                onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
+                onScheduleLesson = { navController.navigate(Screen.ScheduleLesson.createRoute(studentId = it)) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        composable(Screen.WeeklyCalendar.route) {
+            val user = currentUser ?: return@composable
+            com.cotx.app.ui.screens.schedule.WeeklyCalendarScreen(
+                viewer = user,
+                onOpenLessons = {
+                    if (!navController.popBackStack(Screen.MyLessons.route, inclusive = false)) {
+                        navController.navigate(Screen.MyLessons.route)
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+        composable(Screen.Earnings.route) {
+            val user = currentUser ?: return@composable
+            com.cotx.app.ui.screens.schedule.EarningsScreen(
+                teacher = user,
+                onOpenLessons = { navController.navigate(Screen.MyLessons.route) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -829,7 +863,10 @@ fun CotxNavGraph(
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) },
                 onOpenLessonRequests = { navController.navigate(Screen.TeacherRequests.route) },
                 onOpenMyListings = { navController.navigate(Screen.TeacherListings.route) },
-                onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) }
+                onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) },
+                onOpenStudents = { navController.navigate(Screen.TeacherStudents.route) },
+                onOpenCalendar = { navController.navigate(Screen.WeeklyCalendar.route) },
+                onOpenEarnings = { navController.navigate(Screen.Earnings.route) }
             )
         }
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,7 +44,8 @@ fun MyLessonsScreen(
     onReschedule: (lessonId: String) -> Unit,
     onNavigateToProfile: (userId: String) -> Unit,
     onNavigateToDM: (userId: String, name: String) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onOpenCalendar: () -> Unit = {}
 ) {
     val repository = remember { ScheduleRepository() }
     val context = LocalContext.current
@@ -75,7 +77,10 @@ fun MyLessonsScreen(
         isLoading = lessons.isEmpty()
         loadError = null
         repository.getMyLessons(viewer)
-            .onSuccess { lessons = it }
+            .onSuccess {
+                lessons = it
+                if (isTeacher) repository.syncPublicCalendar(viewer, it)
+            }
             .onFailure { loadError = "Derslerin yüklenemedi. Bağlantını kontrol et." }
         isLoading = false
     }
@@ -110,6 +115,7 @@ fun MyLessonsScreen(
                     IconButton(onClick = onNavigateBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Geri") }
                 },
                 actions = {
+                    IconButton(onClick = onOpenCalendar) { Icon(Icons.Default.CalendarMonth, contentDescription = "Haftalık takvim") }
                     IconButton(onClick = { reloadKey++ }) { Icon(Icons.Default.Refresh, contentDescription = "Yenile") }
                 }
             )
