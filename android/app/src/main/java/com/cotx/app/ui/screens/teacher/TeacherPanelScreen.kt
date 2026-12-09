@@ -6,6 +6,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.HourglassTop
@@ -45,7 +48,9 @@ fun TeacherPanelScreen(
     onNavigateToExplore: () -> Unit,
     onNavigateToDMList: () -> Unit,
     onNavigateToNotifications: () -> Unit,
-    onNavigateToProfile: () -> Unit
+    onNavigateToProfile: () -> Unit,
+    onOpenLessonRequests: () -> Unit = {},
+    onOpenMyListings: () -> Unit = {}
 ) {
     Scaffold(
         topBar = {
@@ -105,6 +110,12 @@ fun TeacherPanelScreen(
                     InfoLine("Branşlar", user.teacherSubjects.joinToString(", "))
                     InfoLine("Takvim", if (user.publicSchedule) "Herkese açık" else "Gizli")
                 }
+            }
+
+            if (user.teacherVerified) {
+                Text("Özel Ders", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                PanelActionRow(Icons.Default.Inbox, "Özel ders talepleri", "Öğrencilerin açtığı talepleri gör ve teklif ver", onOpenLessonRequests)
+                PanelActionRow(Icons.Default.Campaign, "İlanlarım", "Ders ilanı aç, başvuruları yönet", onOpenMyListings)
             }
 
             Text("Yakında", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
@@ -169,6 +180,26 @@ private fun InfoLine(label: String, value: String) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(value.ifEmpty { "—" }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun PanelActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.08f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(14.dp)) {
+            Icon(icon, contentDescription = null, tint = PrimaryPurple)
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, fontWeight = FontWeight.Bold)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 

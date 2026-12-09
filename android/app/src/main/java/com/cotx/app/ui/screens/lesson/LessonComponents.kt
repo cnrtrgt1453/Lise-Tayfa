@@ -1,0 +1,166 @@
+package com.cotx.app.ui.screens.lesson
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.cotx.app.data.model.LessonConstants
+import com.cotx.app.ui.theme.AccentTeal
+import com.cotx.app.ui.theme.PrimaryPurple
+import com.cotx.app.ui.theme.SecondaryOrange
+import com.cotx.app.util.ImageModelResolver
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Özel ders ekranlarında ortak kullanılan küçük bileşenler */
+
+@Composable
+fun LessonAvatar(name: String, photoUrl: String, size: Dp = 44.dp, color: Color = SecondaryOrange) {
+    if (photoUrl.isNotEmpty()) {
+        AsyncImage(
+            model = ImageModelResolver.resolve(photoUrl),
+            contentDescription = null,
+            modifier = Modifier.size(size).clip(CircleShape),
+            contentScale = ContentScale.Crop
+        )
+    } else {
+        Box(
+            modifier = Modifier.size(size).clip(CircleShape).background(color),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(name.take(1).uppercase().ifEmpty { "?" }, color = Color.White, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+fun LessonTag(text: String, color: Color = PrimaryPurple) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = color,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    )
+}
+
+/** Talep / teklif / başvuru durum rozeti */
+@Composable
+fun StatusBadge(status: String) {
+    val (label, color) = when (status) {
+        LessonConstants.REQUEST_OPEN -> "Açık" to AccentTeal
+        LessonConstants.REQUEST_MATCHED -> "Eşleşti" to PrimaryPurple
+        LessonConstants.REQUEST_CLOSED -> "Kapalı" to Color.Gray
+        LessonConstants.STATUS_PENDING -> "Bekliyor" to SecondaryOrange
+        LessonConstants.STATUS_ACCEPTED -> "Kabul edildi" to PrimaryPurple
+        LessonConstants.STATUS_REJECTED -> "Reddedildi" to Color.Gray
+        else -> status to Color.Gray
+    }
+    LessonTag(label, color)
+}
+
+@Composable
+fun InfoRow(label: String, value: String) {
+    if (value.isBlank()) return
+    Row(modifier = Modifier.padding(vertical = 2.dp)) {
+        Text("$label: ", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Composable
+fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+fun CenteredInfo(text: String, modifier: Modifier = Modifier) {
+    Box(modifier = modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+        Text(text, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Yatay kaydırılan tek seçimli çip satırı */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SingleChipRow(
+    options: List<String>,
+    selected: String,
+    label: (String) -> String = { it },
+    onSelect: (String) -> Unit
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+    ) {
+        options.forEach { option ->
+            FilterChip(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+                label = { Text(label(option), fontWeight = if (option == selected) FontWeight.Bold else FontWeight.Normal) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = PrimaryPurple.copy(alpha = 0.15f),
+                    selectedLabelColor = PrimaryPurple
+                )
+            )
+        }
+    }
+}
+
+/** Satır kaydırmalı çok seçimli çipler (formlar için) */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun MultiChipSelector(
+    options: List<String>,
+    selected: List<String>,
+    label: (String) -> String = { it },
+    onToggle: (String) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEach { option ->
+            val isSelected = option in selected
+            FilterChip(
+                selected = isSelected,
+                onClick = { onToggle(option) },
+                label = { Text(label(option)) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = PrimaryPurple.copy(alpha = 0.15f),
+                    selectedLabelColor = PrimaryPurple
+                )
+            )
+        }
+    }
+}
+
+fun formatLessonDate(date: Date?): String =
+    date?.let { SimpleDateFormat("d MMMM yyyy", Locale("tr", "TR")).format(it) }.orEmpty()
+
+/** Ders şekli ve konum metni: "Online" ya da "Yüz yüze · İzmir / Buca" */
+fun locationText(mode: String, city: String, district: String = ""): String {
+    val place = listOf(city, district).filter { it.isNotBlank() }.joinToString(" / ")
+    return if (place.isEmpty()) LessonConstants.modeLabel(mode) else "${LessonConstants.modeLabel(mode)} · $place"
+}

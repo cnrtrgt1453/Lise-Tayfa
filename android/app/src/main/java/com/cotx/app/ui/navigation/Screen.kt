@@ -42,4 +42,16 @@ sealed class Screen(val route: String) {
     object TeacherPanel : Screen("teacher_panel")
     object AdminTeachers : Screen("admin_teachers")
     object TeacherExplore : Screen("teacher_explore")
+    object LessonRequestForm : Screen("lesson_request_form")
+    object LessonRequestDetail : Screen("lesson_request/{requestId}") {
+        fun createRoute(requestId: String) = "lesson_request/$requestId"
+    }
+    object TeacherRequests : Screen("teacher_requests")
+    object TeacherListings : Screen("teacher_listings")
+    object ListingForm : Screen("listing_form?listingId={listingId}") {
+        fun createRoute(listingId: String? = null) = if (listingId.isNullOrEmpty()) "listing_form" else "listing_form?listingId=$listingId"
+    }
+    object ListingDetail : Screen("listing/{listingId}") {
+        fun createRoute(listingId: String) = "listing/$listingId"
+    }
 }

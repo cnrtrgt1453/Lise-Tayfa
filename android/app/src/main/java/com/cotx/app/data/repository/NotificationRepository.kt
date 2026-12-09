@@ -20,7 +20,8 @@ class NotificationRepository(
         senderPhotoUrl: String,
         questionId: String,
         type: String,
-        message: String
+        message: String,
+        targetId: String = ""
     ): Result<Unit> = runCatching {
         // Do not send notification to self
         if (userId.isEmpty() || userId == senderId) return@runCatching
@@ -33,6 +34,7 @@ class NotificationRepository(
             senderName = senderName,
             senderPhotoUrl = senderPhotoUrl,
             questionId = questionId,
+            targetId = targetId,
             type = type,
             message = message,
             isRead = false,

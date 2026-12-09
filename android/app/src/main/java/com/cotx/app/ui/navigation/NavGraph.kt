@@ -32,6 +32,12 @@ import com.cotx.app.ui.screens.admin.AdminTeachersScreen
 import com.cotx.app.data.repository.AdminRepository
 import com.cotx.app.ui.screens.teacher.TeacherPanelScreen
 import com.cotx.app.ui.screens.teacher.TeacherExploreScreen
+import com.cotx.app.ui.screens.lesson.LessonRequestDetailScreen
+import com.cotx.app.ui.screens.lesson.LessonRequestFormScreen
+import com.cotx.app.ui.screens.lesson.ListingDetailScreen
+import com.cotx.app.ui.screens.lesson.ListingFormScreen
+import com.cotx.app.ui.screens.lesson.TeacherListingsScreen
+import com.cotx.app.ui.screens.lesson.TeacherRequestsScreen
 import com.cotx.app.ui.screens.teacher.TeacherProfileFormScreen
 import com.cotx.app.ui.screens.teacher.TeacherVerificationGateScreen
 import com.cotx.app.ui.components.CotxBottomTab
@@ -127,7 +133,8 @@ fun CotxNavGraph(
     // yalnızca onaylı öğretmenlere açık veriler ayrıca firestore.rules ile korunur.
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
-        Screen.TeacherPanel.route -> CotxBottomTab.HOME
+        Screen.TeacherPanel.route, Screen.TeacherRequests.route, Screen.TeacherListings.route,
+        Screen.ListingForm.route -> CotxBottomTab.HOME
         Screen.Feed.route, Screen.AddQuestion.route, Screen.QuestionDetail.route,
         Screen.LikedUsers.route, Screen.FollowList.route -> CotxBottomTab.EXPLORE
         Screen.Messages.route, Screen.DirectMessage.route -> CotxBottomTab.MESSAGES
@@ -214,6 +221,94 @@ fun CotxNavGraph(
                 onNavigateToProfile = { userId ->
                     navController.navigate(Screen.Profile.createRoute(userId))
                 },
+                onOpenListing = { navController.navigate(Screen.ListingDetail.createRoute(it)) },
+                onOpenRequest = { navController.navigate(Screen.LessonRequestDetail.createRoute(it)) },
+                onCreateRequest = { navController.navigate(Screen.LessonRequestForm.route) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        // ---------- Özel ders (v2 Aşama 3) ----------
+        composable(Screen.LessonRequestForm.route) {
+            val user = currentUser ?: return@composable
+            LessonRequestFormScreen(
+                student = user,
+                onCreated = { requestId ->
+                    navController.navigate(Screen.LessonRequestDetail.createRoute(requestId)) {
+                        popUpTo(Screen.LessonRequestForm.route) { inclusive = true }
+                    }
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.LessonRequestDetail.route,
+            arguments = listOf(navArgument("requestId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val user = currentUser ?: return@composable
+            val requestId = backStackEntry.arguments?.getString("requestId").orEmpty()
+            LessonRequestDetailScreen(
+                requestId = requestId,
+                viewer = user,
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
+                onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.TeacherRequests.route) {
+            val user = currentUser ?: return@composable
+            TeacherRequestsScreen(
+                teacher = user,
+                onOpenRequest = { navController.navigate(Screen.LessonRequestDetail.createRoute(it)) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(Screen.TeacherListings.route) {
+            val user = currentUser ?: return@composable
+            TeacherListingsScreen(
+                teacher = user,
+                onOpenListing = { navController.navigate(Screen.ListingDetail.createRoute(it)) },
+                onCreateListing = { navController.navigate(Screen.ListingForm.createRoute()) },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.ListingForm.route,
+            arguments = listOf(navArgument("listingId") {
+                type = NavType.StringType
+                nullable = true
+                defaultValue = null
+            })
+        ) { backStackEntry ->
+            val user = currentUser ?: return@composable
+            val listingId = backStackEntry.arguments?.getString("listingId")
+            ListingFormScreen(
+                teacher = user,
+                listingId = listingId,
+                onSaved = { savedId ->
+                    navController.popBackStack()
+                    if (listingId.isNullOrEmpty()) navController.navigate(Screen.ListingDetail.createRoute(savedId))
+                },
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.ListingDetail.route,
+            arguments = listOf(navArgument("listingId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            val user = currentUser ?: return@composable
+            val listingId = backStackEntry.arguments?.getString("listingId").orEmpty()
+            ListingDetailScreen(
+                listingId = listingId,
+                viewer = user,
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
+                onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
+                onEdit = { navController.navigate(Screen.ListingForm.createRoute(it)) },
                 onNavigateBack = { navController.popBackStack() }
             )
         }
@@ -274,6 +369,7 @@ fun CotxNavGraph(
                 receiverName = receiverName,
                 currentUser = UserSummary(id = user.uid, displayName = user.displayName, avatarUrl = user.photoUrl),
                 isBlockedByMe = user.blockedUsers.contains(receiverId),
+                isTeacher = user.isTeacher,
                 onNavigateToReportUser = { targetId, name ->
                     navController.navigate(Screen.ReportUser.createRoute(targetId, name))
                 },
@@ -461,6 +557,14 @@ fun CotxNavGraph(
                 },
                 onNavigateToProfile = { targetUserId ->
                     navController.navigate(Screen.Profile.createRoute(targetUserId))
+                },
+                onNavigateToLesson = { type, targetId ->
+                    val route = when (type) {
+                        com.cotx.app.data.model.LessonConstants.NOTIF_OFFER,
+                        com.cotx.app.data.model.LessonConstants.NOTIF_OFFER_ACCEPTED -> Screen.LessonRequestDetail.createRoute(targetId)
+                        else -> Screen.ListingDetail.createRoute(targetId)
+                    }
+                    navController.navigate(route)
                 },
                 onNavigateToTeacherPanel = {
                     if (currentUser?.isTeacher == true) {
@@ -666,7 +770,9 @@ fun CotxNavGraph(
                     if (user.uid.isNotEmpty()) notificationViewModel.markAllAsRead(user.uid)
                     navController.navigate(Screen.Notifications.route)
                 },
-                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) }
+                onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(null)) },
+                onOpenLessonRequests = { navController.navigate(Screen.TeacherRequests.route) },
+                onOpenMyListings = { navController.navigate(Screen.TeacherListings.route) }
             )
         }
 

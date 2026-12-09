@@ -52,7 +52,7 @@ fun FeedScreen(
     onNavigateToNotifications: () -> Unit,
     onNavigateToDMList: () -> Unit,
     onNavigateToLikedUsers: (questionId: String) -> Unit = {},
-    // Yalnızca öğrencilerde verilir: üst çubukta "Öğretmen Bul" girişi
+    // Yalnızca öğrencilerde verilir: üst çubukta "Özel Ders" girişi (öğretmenler, ilanlar, talepler)
     onNavigateToTeacherExplore: (() -> Unit)? = null
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -125,7 +125,7 @@ fun FeedScreen(
                                 modifier = Modifier.size(20.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("Öğretmen Bul", color = PrimaryPurple, fontWeight = FontWeight.Bold)
+                            Text("Özel Ders", color = PrimaryPurple, fontWeight = FontWeight.Bold)
                         }
                     }
                 },

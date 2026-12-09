@@ -35,6 +35,8 @@ fun DirectMessageScreen(
     receiverPhotoUrl: String = "",
     currentUser: UserSummary,
     isBlockedByMe: Boolean,
+    // Öğretmen, öğretmen olmayan birine yalnızca o kişinin açtığı iletişim izniyle yazabilir
+    isTeacher: Boolean = false,
     authRepository: AuthRepository = remember { AuthRepository() },
     chatRepository: ChatRepository = remember { ChatRepository() },
     onNavigateToReportUser: (targetUserId: String, targetUserName: String) -> Unit = { _, _ -> },
@@ -44,6 +46,7 @@ fun DirectMessageScreen(
     var showEmojiPicker by remember { mutableStateOf(false) }
     var messages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var hasBlockedMe by remember { mutableStateOf(false) }
+    var teacherLocked by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
@@ -59,6 +62,9 @@ fun DirectMessageScreen(
     LaunchedEffect(receiverId) {
         authRepository.getUserProfile(receiverId).onSuccess { userObj ->
             hasBlockedMe = userObj?.blockedUsers?.contains(currentUser.id) == true
+            if (isTeacher && userObj != null && !userObj.isTeacher) {
+                teacherLocked = !com.cotx.app.data.repository.LessonRepository().hasContact(receiverId, currentUser.id)
+            }
         }
     }
 
@@ -192,6 +198,21 @@ fun DirectMessageScreen(
                             textAlign = TextAlign.Center
                         )
                     }
+                } else if (teacherLocked) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Öğrencilere ancak teklifin kabul edildikten, ilanına başvurduktan ya da sana yazdıktan sonra mesaj gönderebilirsin.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -228,7 +249,10 @@ fun DirectMessageScreen(
                                                 receiverName = receiverName,
                                                 receiverPhotoUrl = receiverPhotoUrl,
                                                 text = txt
-                                            )
+                                            ).onFailure {
+                                                if (messageText.isEmpty()) messageText = txt
+                                                android.widget.Toast.makeText(context, "Mesaj gönderilemedi. Tekrar dene.", android.widget.Toast.LENGTH_LONG).show()
+                                            }
                                         }
                                     }
                                 },

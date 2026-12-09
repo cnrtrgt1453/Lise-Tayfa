@@ -21,6 +21,35 @@ service cloud.firestore {
         && get(path).data.get('teacherVerified', false) != true;
     }
 
+    // ORTAK: Rol yardımcıları (özel ders)
+    function roleOf(uid) {
+      let p = /databases/$(database)/documents/users/$(uid);
+      return exists(p) ? get(p).data.get('role', '') : '';
+    }
+    function isStudent() {
+      return request.auth != null && roleOf(request.auth.uid) == 'student';
+    }
+    function isVerifiedTeacher() {
+      let p = /databases/$(database)/documents/users/$(request.auth.uid);
+      return request.auth != null
+        && exists(p)
+        && get(p).data.get('role', '') == 'teacher'
+        && get(p).data.get('teacherVerified', false) == true;
+    }
+    // Sohbet odası "uidA_uidB": isteği yapanın dışındaki katılımcı
+    function otherInRoom(roomId) {
+      let ids = roomId.split('_');
+      return ids[0] == request.auth.uid ? ids[1] : ids[0];
+    }
+    // Öğretmen, öğretmen olmayan birine yalnızca o kişinin açtığı iletişim izniyle
+    // (lesson_contacts/{roomId}: teklif kabulü, ilana başvuru ya da öğrencinin ilk mesajı) yazabilir.
+    // Reşit olmayan öğrencilerin istemedikleri mesajları almasını önler.
+    function teacherContactOk(roomId) {
+      return roleOf(request.auth.uid) != 'teacher'
+        || roleOf(otherInRoom(roomId)) == 'teacher'
+        || exists(/databases/$(database)/documents/lesson_contacts/$(roomId));
+    }
+
     // ORTAK: Profil fotoğrafı alanlarının üst sınırı.
     // Storage'a yüklenemeyen fotoğraflar "data:image/jpeg;base64,..." olarak saklanır (ör. Storage'ı
     // olmayan test projesi); bu metin 2000 karakteri aştığı için sınır yüksek tutulur.
@@ -341,6 +370,7 @@ service cloud.firestore {
           (request.auth.uid in roomId.split('_')
             && userId in roomId.split('_')
             && !isUnverifiedTeacher()
+            && teacherContactOk(roomId)
             && request.resource.data.otherUserId == request.auth.uid
             && request.resource.data.chatRoomId == roomId)
         );
@@ -356,7 +386,10 @@ service cloud.firestore {
                     && request.resource.data.userId != request.auth.uid
                     && (request.resource.data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'NEW_QUESTION']
                         // Öğretmen onay/red bildirimlerini yalnızca yönetici gönderebilir
-                        || (request.resource.data.type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin()))
+                        || (request.resource.data.type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin())
+                        // Özel ders bildirimleri: teklif ve başvuru kabulünü öğretmen, kabul ve başvuruyu öğrenci gönderir
+                        || (request.resource.data.type in ['LESSON_OFFER', 'LISTING_APPLICATION_ACCEPTED'] && isVerifiedTeacher())
+                        || (request.resource.data.type in ['LESSON_OFFER_ACCEPTED', 'LISTING_APPLICATION'] && isStudent()))
                     && request.resource.data.message is string
                     && request.resource.data.message.size() <= 300
                     && request.resource.data.get('isRead', false) == false;
@@ -390,6 +423,7 @@ service cloud.firestore {
       allow read: if isParticipant();
       allow create: if isParticipant()
                     && !isUnverifiedTeacher()
+                    && teacherContactOk(roomId)
                     && request.resource.data.senderId == request.auth.uid
                     && requiredString(request.resource.data, 'text', 1, 5000)
                     && optionalString(request.resource.data, 'senderName', 100)
@@ -397,6 +431,173 @@ service cloud.firestore {
       // 5 günlük otomatik temizlik iki katılımcı tarafından da yapılabildiği için
       allow delete: if isParticipant();
       allow update: if false;
+    }
+
+    // 8. ÖZEL DERS TALEPLERİ (lesson_requests)
+    // Öğrenci talep açar; tüm onaylı öğretmenler görür ve teklif verir; öğrenci bir teklifi kabul eder.
+    match /lesson_requests/{requestId} {
+      function validRequest(d) {
+        return d.examType in ['TYT/AYT', 'LGS', 'KPSS']
+          && requiredString(d, 'subject', 1, 50)
+          && requiredString(d, 'topic', 1, 100)
+          && requiredString(d, 'description', 10, 1000)
+          && d.budgetMin is int && d.budgetMax is int
+          && d.budgetMin >= 0 && d.budgetMin <= d.budgetMax && d.budgetMax <= 100000
+          && d.lessonMode in ['online', 'face_to_face', 'both']
+          && optionalString(d, 'city', 50)
+          && optionalString(d, 'district', 50)
+          && d.availableDays is list && d.availableDays.size() <= 7
+          && d.availableTimes is list && d.availableTimes.size() <= 3
+          && optionalString(d, 'studentName', 100)
+          && optionalString(d, 'studentPhotoUrl', maxPhoto());
+      }
+      function offerPath(tid) {
+        return /databases/$(database)/documents/lesson_requests/$(requestId)/offers/$(tid);
+      }
+      // Kapatma / yeniden açma ya da bir teklifi kabul etme (teklif aynı batch'te "accepted" olur)
+      function validStatusChange() {
+        let before = resource.data.status;
+        let after = request.resource.data.status;
+        let tidBefore = resource.data.get('acceptedTeacherId', '');
+        let tidAfter = request.resource.data.get('acceptedTeacherId', '');
+        return (tidAfter == tidBefore
+                 && ((before == 'open' && after == 'closed')
+                     || (before == 'closed' && after == 'open' && tidBefore == '')
+                     || (before == 'matched' && after == 'closed')))
+          || (before == 'open' && after == 'matched'
+                 && tidAfter is string && tidAfter != ''
+                 && getAfter(offerPath(tidAfter)).data.status == 'accepted');
+      }
+
+      allow read: if request.auth != null
+                  && (resource.data.studentId == request.auth.uid || isVerifiedTeacher());
+      allow create: if isStudent()
+                    && request.resource.data.studentId == request.auth.uid
+                    && request.resource.data.status == 'open'
+                    && request.resource.data.get('acceptedTeacherId', '') == ''
+                    && request.resource.data.createdAt == request.time
+                    && validRequest(request.resource.data);
+      allow update: if request.auth != null
+                    && resource.data.studentId == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedTeacherId'])
+                    && validStatusChange();
+      allow delete: if request.auth != null && resource.data.studentId == request.auth.uid;
+
+      // Teklifler: belge kimliği öğretmenin UID'si. Öğretmenler birbirinin teklifini göremez.
+      match /offers/{teacherId} {
+        function parentRequest() {
+          return get(/databases/$(database)/documents/lesson_requests/$(requestId)).data;
+        }
+        function validOffer(d) {
+          return d.hourlyFee is int && d.hourlyFee >= 0 && d.hourlyFee <= 100000
+            && requiredString(d, 'message', 1, 500)
+            && optionalString(d, 'teacherName', 100)
+            && optionalString(d, 'teacherPhotoUrl', maxPhoto());
+        }
+        function offerChangedKeys() {
+          return request.resource.data.diff(resource.data).affectedKeys();
+        }
+
+        allow read: if request.auth != null
+                    && (request.auth.uid == teacherId || parentRequest().studentId == request.auth.uid);
+        allow create: if request.auth != null
+                      && request.auth.uid == teacherId
+                      && isVerifiedTeacher()
+                      && parentRequest().status == 'open'
+                      && request.resource.data.teacherId == teacherId
+                      && request.resource.data.status == 'pending'
+                      && request.resource.data.createdAt == request.time
+                      && validOffer(request.resource.data);
+        allow update: if request.auth != null && resource.data.status == 'pending' && (
+          // Öğretmen: talep açıkken teklifini düzenleyebilir
+          (request.auth.uid == teacherId
+            && isVerifiedTeacher()
+            && parentRequest().status == 'open'
+            && offerChangedKeys().hasOnly(['hourlyFee', 'message', 'teacherName', 'teacherPhotoUrl'])
+            && validOffer(request.resource.data)) ||
+          // Talep sahibi: reddeder ya da (talep aynı batch'te bu öğretmenle "matched" olurken) kabul eder
+          (parentRequest().studentId == request.auth.uid
+            && offerChangedKeys().hasOnly(['status'])
+            && (request.resource.data.status == 'rejected'
+                || (request.resource.data.status == 'accepted'
+                    && getAfter(/databases/$(database)/documents/lesson_requests/$(requestId)).data.status == 'matched'
+                    && getAfter(/databases/$(database)/documents/lesson_requests/$(requestId)).data.acceptedTeacherId == teacherId)))
+        );
+        allow delete: if request.auth != null
+                      && request.auth.uid == teacherId
+                      && resource.data.status == 'pending';
+      }
+    }
+
+    // 9. ÖĞRETMEN İLANLARI (lesson_listings)
+    // Onaylı öğretmen ilan açar; herkes görür; öğrenci başvurur, öğretmen kabul ya da reddeder.
+    match /lesson_listings/{listingId} {
+      function validListing(d) {
+        return requiredString(d, 'title', 5, 100)
+          && requiredString(d, 'description', 20, 1500)
+          && d.examTypes is list && d.examTypes.size() >= 1 && d.examTypes.size() <= 3
+          && d.subjects is list && d.subjects.size() >= 1 && d.subjects.size() <= 10
+          && d.hourlyFee is int && d.hourlyFee >= 0 && d.hourlyFee <= 100000
+          && d.lessonMode in ['online', 'face_to_face', 'both']
+          && optionalString(d, 'city', 50)
+          && d.active is bool
+          && optionalString(d, 'teacherName', 100)
+          && optionalString(d, 'teacherPhotoUrl', maxPhoto());
+      }
+
+      allow read: if request.auth != null;
+      allow create: if isVerifiedTeacher()
+                    && request.resource.data.teacherId == request.auth.uid
+                    && request.resource.data.createdAt == request.time
+                    && validListing(request.resource.data);
+      allow update: if isVerifiedTeacher()
+                    && resource.data.teacherId == request.auth.uid
+                    && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'createdAt'])
+                    && validListing(request.resource.data);
+      allow delete: if request.auth != null && resource.data.teacherId == request.auth.uid;
+
+      // Başvurular: belge kimliği öğrencinin UID'si
+      match /applications/{studentId} {
+        function parentListing() {
+          return get(/databases/$(database)/documents/lesson_listings/$(listingId)).data;
+        }
+
+        allow read: if request.auth != null
+                    && (request.auth.uid == studentId || parentListing().teacherId == request.auth.uid);
+        allow create: if request.auth != null
+                      && request.auth.uid == studentId
+                      && isStudent()
+                      && parentListing().active == true
+                      && request.resource.data.studentId == studentId
+                      && request.resource.data.status == 'pending'
+                      && request.resource.data.createdAt == request.time
+                      && requiredString(request.resource.data, 'message', 1, 500)
+                      && optionalString(request.resource.data, 'studentName', 100)
+                      && optionalString(request.resource.data, 'studentPhotoUrl', maxPhoto());
+        allow update: if request.auth != null
+                      && parentListing().teacherId == request.auth.uid
+                      && isVerifiedTeacher()
+                      && resource.data.status == 'pending'
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+                      && request.resource.data.status in ['accepted', 'rejected'];
+        allow delete: if request.auth != null && request.auth.uid == studentId;
+      }
+    }
+
+    // 10. ÖĞRETMEN-ÖĞRENCİ İLETİŞİM İZNİ (lesson_contacts)
+    // Belge kimliği sohbet odası kimliğidir ("uidA_uidB"). Yalnızca öğretmen olmayan taraf oluşturur;
+    // varsa öğretmen o kişiye mesaj atabilir (bkz. teacherContactOk).
+    match /lesson_contacts/{roomId} {
+      allow read: if request.auth != null && request.auth.uid in roomId.split('_');
+      allow create: if request.auth != null
+                    && roomId.split('_').size() == 2
+                    && request.auth.uid in roomId.split('_')
+                    && roleOf(request.auth.uid) != 'teacher'
+                    && request.resource.data.studentId == request.auth.uid
+                    && request.resource.data.teacherId == otherInRoom(roomId)
+                    && roleOf(otherInRoom(roomId)) == 'teacher'
+                    && request.resource.data.createdAt == request.time;
+      allow update, delete: if false;
     }
 
     // 7. YÖNETİCİLER (admins)

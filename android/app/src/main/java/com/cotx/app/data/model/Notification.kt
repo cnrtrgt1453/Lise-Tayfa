@@ -11,6 +11,8 @@ data class Notification(
     val senderName: String = "",
     val senderPhotoUrl: String = "",
     val questionId: String = "",
+    // Özel ders bildirimlerinde ilgili talep ya da ilanın kimliği
+    val targetId: String = "",
     val type: String = "", // "LIKE" veya "COMMENT"
     val message: String = "",
     @get:PropertyName("isRead") @set:PropertyName("isRead") @field:JvmField

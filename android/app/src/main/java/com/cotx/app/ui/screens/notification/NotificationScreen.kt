@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Verified
@@ -50,6 +51,8 @@ fun NotificationScreen(
     onNavigateToDMList: () -> Unit = {},
     onNavigateToProfile: (userId: String?) -> Unit = {},
     onNavigateToTeacherPanel: () -> Unit = {},
+    // Özel ders bildirimleri: (tür, talep ya da ilan kimliği)
+    onNavigateToLesson: (type: String, targetId: String) -> Unit = { _, _ -> },
     onNavigateBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsState()
@@ -153,7 +156,9 @@ fun NotificationScreen(
                                     notification = notification,
                                     onClick = {
                                         viewModel.markAsRead(notification.id, currentUserId)
-                                        if (notification.type == "TEACHER_APPROVED" || notification.type == "TEACHER_REJECTED") {
+                                        if (notification.type in com.cotx.app.data.model.LessonConstants.LESSON_NOTIFICATIONS && notification.targetId.isNotEmpty()) {
+                                            onNavigateToLesson(notification.type, notification.targetId)
+                                        } else if (notification.type == "TEACHER_APPROVED" || notification.type == "TEACHER_REJECTED") {
                                             // Öğretmen onay/red bildirimi: gönderen yönetici, profili yerine Panel açılır
                                             onNavigateToTeacherPanel()
                                         } else if (notification.type == "FOLLOW" || (notification.questionId.isEmpty() && notification.senderId.isNotEmpty())) {
@@ -258,6 +263,7 @@ fun NotificationCard(
                 "FOLLOW" -> Icon(Icons.Default.PersonAdd, contentDescription = null, tint = PrimaryPurple, modifier = Modifier.size(20.dp))
                 "TEACHER_APPROVED" -> Icon(Icons.Default.Verified, contentDescription = null, tint = com.cotx.app.ui.theme.AccentTeal, modifier = Modifier.size(20.dp))
                 "TEACHER_REJECTED" -> Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
+                in com.cotx.app.data.model.LessonConstants.LESSON_NOTIFICATIONS -> Icon(Icons.Default.School, contentDescription = null, tint = PrimaryPurple, modifier = Modifier.size(20.dp))
                 "NEW_QUESTION" -> Icon(Icons.Default.ChatBubble, contentDescription = null, tint = SecondaryOrange, modifier = Modifier.size(20.dp))
                 else -> Icon(Icons.Default.ChatBubble, contentDescription = null, tint = SecondaryOrange, modifier = Modifier.size(20.dp))
             }

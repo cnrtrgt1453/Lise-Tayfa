@@ -10,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Refresh
@@ -29,7 +30,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.cotx.app.data.model.User
+import com.cotx.app.data.model.LessonListing
+import com.cotx.app.data.model.LessonRequest
+import com.cotx.app.data.repository.LessonRepository
 import com.cotx.app.data.repository.TeacherRepository
+import com.cotx.app.ui.screens.lesson.ListingCard
+import com.cotx.app.ui.screens.lesson.RequestCard
 import com.cotx.app.ui.theme.AccentTeal
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.ui.theme.SecondaryOrange
@@ -38,19 +44,28 @@ import com.cotx.app.util.ImageModelResolver
 import com.cotx.app.util.TeacherFilter
 
 /**
- * Öğretmen Bul: öğrenciler onaylı öğretmenleri sınav (YKS/LGS/KPSS), branş ve ada göre süzer.
- * Karta dokununca öğretmenin profili açılır.
+ * Öğrencinin "Özel Ders" ekranı (v2 Aşama 2–3). Üç sekme:
+ * - Öğretmenler: onaylı öğretmenler; sınav, branş ve ada göre süzülür, karta dokununca profil açılır
+ * - İlanlar: onaylı öğretmenlerin açık ilanları; karta dokununca ilan ve başvuru ekranı açılır
+ * - Taleplerim: öğrencinin açtığı talepler ve "Talep Aç" butonu
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TeacherExploreScreen(
     viewer: User?,
     onNavigateToProfile: (userId: String) -> Unit,
+    onOpenListing: (listingId: String) -> Unit,
+    onOpenRequest: (requestId: String) -> Unit,
+    onCreateRequest: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val repository = remember { TeacherRepository() }
+    val lessonRepository = remember { LessonRepository() }
 
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) } // 0 öğretmenler, 1 ilanlar, 2 taleplerim
     var allTeachers by remember { mutableStateOf<List<User>>(emptyList()) }
+    var allListings by remember { mutableStateOf<List<LessonListing>>(emptyList()) }
+    var myRequests by remember { mutableStateOf<List<LessonRequest>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reloadKey by remember { mutableIntStateOf(0) }
@@ -59,12 +74,29 @@ fun TeacherExploreScreen(
     var selectedSubject by rememberSaveable { mutableStateOf(TeacherFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
 
+    // Talep ya da başvuru ekranından dönünce listeler tazelensin
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        var first = true
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                if (first) first = false else reloadKey++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(reloadKey) {
         isLoading = true
         loadError = null
         repository.getVerifiedTeachers()
             .onSuccess { allTeachers = it }
             .onFailure { loadError = "Öğretmenler yüklenemedi. İnternet bağlantını kontrol edip yenile." }
+        lessonRepository.getActiveListings().onSuccess { allListings = it }
+        viewer?.uid?.takeIf { it.isNotEmpty() }?.let { uid ->
+            lessonRepository.getMyRequests(uid).onSuccess { myRequests = it }
+        }
         isLoading = false
     }
 
@@ -77,11 +109,14 @@ fun TeacherExploreScreen(
     val teachers = remember(allTeachers, selectedExam, selectedSubject, query, viewer) {
         TeacherFilter.apply(allTeachers, selectedExam, selectedSubject, query, viewer)
     }
+    val listings = remember(allListings, allTeachers, selectedExam, selectedSubject, query, viewer) {
+        TeacherFilter.applyListings(allListings, allTeachers, selectedExam, selectedSubject, query, viewer)
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Öğretmen Bul", fontWeight = FontWeight.Bold) },
+                title = { Text("Özel Ders", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
@@ -93,6 +128,17 @@ fun TeacherExploreScreen(
                     }
                 }
             )
+        },
+        floatingActionButton = {
+            if (selectedTab == 2) {
+                ExtendedFloatingActionButton(
+                    onClick = onCreateRequest,
+                    containerColor = PrimaryPurple,
+                    contentColor = Color.White,
+                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
+                    text = { Text("Talep Aç", fontWeight = FontWeight.Bold) }
+                )
+            }
         }
     ) { innerPadding ->
         Column(
@@ -100,70 +146,104 @@ fun TeacherExploreScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            OutlinedTextField(
-                value = query,
-                onValueChange = { if (it.length <= 50) query = it },
-                placeholder = { Text("Ad, üniversite veya bölüm ara") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Clear, contentDescription = "Temizle")
+            TabRow(selectedTabIndex = selectedTab, containerColor = MaterialTheme.colorScheme.surface) {
+                Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Öğretmenler") })
+                Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("İlanlar") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Taleplerim") })
+            }
+
+            if (selectedTab != 2) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { if (it.length <= 50) query = it },
+                    placeholder = { Text(if (selectedTab == 0) "Ad, üniversite veya bölüm ara" else "İlan başlığı veya öğretmen ara") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "Temizle")
+                            }
                         }
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-            )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
 
-            // Sınav filtresi
-            ChipRow(
-                options = listOf(TeacherFilter.ALL) + ExamSubjectHelper.ALL_EXAMS,
-                selected = selectedExam,
-                label = { if (it == TeacherFilter.ALL) "Tüm sınavlar" else ExamSubjectHelper.displayName(it) },
-                onSelect = { selectedExam = it }
-            )
-            // Branş filtresi
-            ChipRow(
-                options = subjectOptions,
-                selected = selectedSubject,
-                label = { if (it == TeacherFilter.ALL) "Tüm branşlar" else it },
-                onSelect = { selectedSubject = it }
-            )
+                // Sınav filtresi
+                ChipRow(
+                    options = listOf(TeacherFilter.ALL) + ExamSubjectHelper.ALL_EXAMS,
+                    selected = selectedExam,
+                    label = { if (it == TeacherFilter.ALL) "Tüm sınavlar" else ExamSubjectHelper.displayName(it) },
+                    onSelect = { selectedExam = it }
+                )
+                // Branş filtresi
+                ChipRow(
+                    options = subjectOptions,
+                    selected = selectedSubject,
+                    label = { if (it == TeacherFilter.ALL) "Tüm branşlar" else it },
+                    onSelect = { selectedSubject = it }
+                )
 
-            HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+                HorizontalDivider(modifier = Modifier.padding(top = 4.dp))
+            }
 
             when {
                 isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator(color = PrimaryPurple)
                 }
                 loadError != null -> CenteredMessage(loadError!!)
-                teachers.isEmpty() -> CenteredMessage(
+                selectedTab == 0 -> if (teachers.isEmpty()) CenteredMessage(
                     if (allTeachers.isEmpty()) "Henüz onaylı öğretmen yok. Yakında burada olacaklar!"
                     else "Bu filtrelere uyan öğretmen bulunamadı. Filtreleri değiştirmeyi dene."
-                )
-                else -> LazyColumn(
+                ) else LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    item {
-                        Text(
-                            "${teachers.size} öğretmen",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    item { CountLabel("${teachers.size} öğretmen") }
                     items(teachers, key = { it.uid }) { teacher ->
                         TeacherCard(teacher = teacher, onClick = { onNavigateToProfile(teacher.uid) })
+                    }
+                }
+                selectedTab == 1 -> if (listings.isEmpty()) CenteredMessage(
+                    if (allListings.isEmpty()) "Henüz öğretmen ilanı yok. Kendi talebini açarak öğretmenlerden teklif alabilirsin."
+                    else "Bu filtrelere uyan ilan bulunamadı."
+                ) else LazyColumn(
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    item { CountLabel("${listings.size} ilan") }
+                    items(listings, key = { it.id }) { listing ->
+                        ListingCard(listing = listing, onClick = { onOpenListing(listing.id) })
+                    }
+                }
+                else -> if (myRequests.isEmpty()) CenteredMessage(
+                    "Henüz talebin yok. \"Talep Aç\" ile hangi derste yardım istediğini yaz; onaylı öğretmenler sana teklif göndersin."
+                ) else LazyColumn(
+                    contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    items(myRequests, key = { it.id }) { request ->
+                        RequestCard(request = request, showStudent = false, onClick = { onOpenRequest(request.id) })
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun CountLabel(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

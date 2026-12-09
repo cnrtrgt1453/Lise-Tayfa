@@ -163,6 +163,20 @@ class ChatRepository(
             createdAt = now
         )
 
+        // Öğrenci bir öğretmene yazıyorsa öğretmenin cevap verebilmesi için iletişim izni açılır
+        // (öğretmen, öğretmen olmayan birine yalnızca bu izin varsa yazabilir; bkz. firestore.rules)
+        runCatching {
+            val senderRole = firestore.collection("users").document(senderId).get().await().getString("role").orEmpty()
+            if (senderRole != com.cotx.app.data.model.User.ROLE_TEACHER) {
+                val receiverRole = firestore.collection("users").document(receiverId).get().await().getString("role").orEmpty()
+                if (receiverRole == com.cotx.app.data.model.User.ROLE_TEACHER) {
+                    LessonRepository(firestore).ensureContact(senderId, receiverId)
+                }
+            }
+        }.onFailure { e ->
+            android.util.Log.w("ChatRepository", "Lesson contact could not be ensured: ${e.message}")
+        }
+
         // Save message in chat room
         firestore.collection("chat_rooms").document(roomId)
             .collection("messages").document(messageId)
