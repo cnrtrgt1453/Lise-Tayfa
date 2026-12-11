@@ -1,5 +1,11 @@
 package com.cotx.app.ui.screens.lesson
 
+import com.cotx.app.ui.theme.WarningTextLight
+import com.cotx.app.util.LessonStats
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.MoreVert
 import com.cotx.app.ui.theme.appCardColors
 import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.material.icons.outlined.EventAvailable
@@ -97,6 +103,17 @@ fun MyLessonsScreen(
         it.status == LessonConstants.LESSON_ACCEPTED && (it.endAt?.after(now) ?: false)
     }.sortedBy { it.startAt }
     val past = (lessons - pending.toSet() - upcoming.toSet()).sortedByDescending { it.startAt }
+    // Saati geçmiş ama "yapıldı" işaretlenmemiş dersler (yalnızca öğretmen işaretler)
+    val unmarkedCount = if (isTeacher) past.count { it.status == LessonConstants.LESSON_ACCEPTED } else 0
+
+    // Öğretmenin bekleyen daveti yok ama işaretlenecek dersi varsa ekran doğrudan Geçmiş'te açılır
+    var autoTabDone by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(isLoading) {
+        if (!isLoading && !autoTabDone) {
+            autoTabDone = true
+            if (selectedTab == 0 && pending.isEmpty() && unmarkedCount > 0) selectedTab = 2
+        }
+    }
     val shown = when (selectedTab) { 0 -> pending; 1 -> upcoming; else -> past }
 
     fun run(lesson: Lesson, action: suspend () -> Result<Unit>, successText: String) {
@@ -145,7 +162,15 @@ fun MyLessonsScreen(
                     text = { Text(if (pending.isEmpty()) firstLabel else "$firstLabel (${pending.size})") })
                 Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 },
                     text = { Text(if (upcoming.isEmpty()) "Yaklaşan" else "Yaklaşan (${upcoming.size})") })
-                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text("Geçmiş") })
+                Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Geçmiş")
+                        if (unmarkedCount > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Badge(containerColor = WarningTextLight, contentColor = Color.White) { Text("$unmarkedCount") }
+                        }
+                    }
+                })
             }
             ReminderToggleRow(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp))
             Box(Modifier.fillMaxSize()) {
@@ -162,7 +187,9 @@ fun MyLessonsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(shown, key = { it.id }) { lesson ->
+                        lessonGroups(shown, selectedTab, isTeacher, now).forEach { (title, group) ->
+                            if (title != null) item(key = "header_$title") { GroupHeader(title) }
+                            items(group, key = { it.id }) { lesson ->
                             LessonSessionCard(
                                 lesson = lesson,
                                 viewer = viewer,
@@ -180,6 +207,7 @@ fun MyLessonsScreen(
                                         if (done) "Ders yapıldı olarak işaretlendi." else "İşaret geri alındı.")
                                 }
                             )
+                            }
                         }
                     }
                 }
@@ -234,7 +262,73 @@ private fun LessonStatusBadge(status: String, ended: Boolean) {
     LessonTag(label, color)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private const val UNMARKED_TITLE = "İşaretlenmeyi bekliyor"
+
+/**
+ * Sekmedeki dersleri başlıklı gruplara ayırır.
+ * Yaklaşan: bu hafta / gelecek hafta / daha sonra. Geçmiş (öğretmen): önce işaretlenmeyi bekleyenler.
+ */
+private fun lessonGroups(shown: List<Lesson>, tab: Int, isTeacher: Boolean, now: Date): List<Pair<String?, List<Lesson>>> {
+    val groups: List<Pair<String?, List<Lesson>>> = when {
+        tab == 1 -> {
+            val thisWeekEnd = LessonStats.weekStart(now, 1)
+            val nextWeekEnd = LessonStats.weekStart(now, 2)
+            listOf(
+                "Bu hafta" to shown.filter { l -> l.startAt?.before(thisWeekEnd) ?: true },
+                "Gelecek hafta" to shown.filter { l -> l.startAt?.let { !it.before(thisWeekEnd) && it.before(nextWeekEnd) } ?: false }
+            ) + byMonth(shown.filter { l -> l.startAt?.let { !it.before(nextWeekEnd) } ?: false })
+        }
+        tab == 2 && isTeacher -> {
+            val unmarked = shown.filter { it.status == LessonConstants.LESSON_ACCEPTED }
+            listOf(UNMARKED_TITLE to unmarked.sortedBy { it.startAt }) + byMonth(shown - unmarked.toSet())
+        }
+        tab == 2 -> byMonth(shown)
+        else -> listOf(null to shown)
+    }
+    return groups.filter { it.second.isNotEmpty() }
+}
+
+/** Dersleri sırayı bozmadan ay başlıklarına böler ("Ocak 2027") */
+private fun byMonth(lessons: List<Lesson>): List<Pair<String?, List<Lesson>>> {
+    val fmt = SimpleDateFormat("MMMM yyyy", Locale("tr", "TR"))
+    return lessons.groupBy { l -> l.startAt?.let { fmt.format(it) } ?: "Tarihsiz" }
+        .map { (month, list) -> month to list }
+}
+
+@Composable
+private fun GroupHeader(title: String) {
+    Text(
+        title.uppercase(Locale("tr", "TR")),
+        style = MaterialTheme.typography.labelMedium,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = androidx.compose.ui.unit.TextUnit(0.6f, androidx.compose.ui.unit.TextUnitType.Sp),
+        color = if (title == UNMARKED_TITLE) readableText(SecondaryOrange) else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp)
+    )
+}
+
+/** Kartın solundaki tarih bloğu: gün adı, gün ve başlangıç saati */
+@Composable
+private fun DateBlock(start: Date?, background: Color, foreground: Color) {
+    val tr = Locale("tr", "TR")
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .width(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(background)
+            .padding(vertical = 8.dp)
+    ) {
+        if (start == null) {
+            Text("–", color = foreground, fontWeight = FontWeight.Bold)
+        } else {
+            Text(SimpleDateFormat("EEE", tr).format(start).uppercase(tr), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = foreground)
+            Text(SimpleDateFormat("d", tr).format(start), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = foreground)
+            Text(SimpleDateFormat("HH:mm", tr).format(start), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = foreground)
+        }
+    }
+}
+
 @Composable
 private fun LessonSessionCard(
     lesson: Lesson,
@@ -252,59 +346,126 @@ private fun LessonSessionCard(
 ) {
     val isTeacher = viewer.uid == lesson.teacherId
     val otherId = if (isTeacher) lesson.studentId else lesson.teacherId
-    val otherName = if (isTeacher) lesson.studentName else lesson.teacherName
+    val otherName = (if (isTeacher) lesson.studentName else lesson.teacherName).ifEmpty { if (isTeacher) "Öğrenci" else "Öğretmen" }
     val otherPhoto = if (isTeacher) lesson.studentPhotoUrl else lesson.teacherPhotoUrl
     val started = lesson.startAt?.let { !it.after(now) } ?: false
     val ended = lesson.endAt?.let { !it.after(now) } ?: false
-    val tr = Locale("tr", "TR")
-    val timeText = lesson.startAt?.let { start ->
-        SimpleDateFormat("d MMMM EEEE, HH:mm", tr).format(start) + "–" +
-            SimpleDateFormat("HH:mm", tr).format(lesson.endAt!!)
-    }.orEmpty()
+    val status = lesson.status
+    val needsMark = isTeacher && status == LessonConstants.LESSON_ACCEPTED && ended
+    val inactive = status == LessonConstants.LESSON_DECLINED || status == LessonConstants.LESSON_CANCELLED
+
+    val (blockBg, blockFg) = when {
+        needsMark || status == LessonConstants.LESSON_INVITED -> SecondaryOrange.copy(alpha = 0.14f) to readableText(SecondaryOrange)
+        status == LessonConstants.LESSON_DONE -> AccentTeal.copy(alpha = 0.16f) to readableText(AccentTeal)
+        inactive -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) to MaterialTheme.colorScheme.onSurfaceVariant
+        else -> PrimaryPurple.copy(alpha = 0.10f) to readableText(PrimaryPurple)
+    }
+    val meta = listOf(
+        lesson.subject,
+        "${lesson.durationMinutes} dk",
+        LessonConstants.modeLabel(lesson.lessonMode),
+        if (lesson.fee == 0) "Ücretsiz" else LessonStats.formatMoney(lesson.fee)
+    ).filter { it.isNotBlank() }.joinToString(" · ")
+
+    // Kartın altındaki ana işlemler; geri kalanlar ⋮ menüsünde
+    val menu = buildList<Triple<String, Boolean, () -> Unit>> { // (etiket, yıkıcı mı, işlem)
+        when {
+            !isTeacher && status == LessonConstants.LESSON_ACCEPTED && !started -> add(Triple("Dersi iptal et", true, onCancel))
+            isTeacher && status == LessonConstants.LESSON_INVITED -> {
+                add(Triple("Zamanı değiştir", false, onReschedule))
+                add(Triple("Daveti geri çek", true, onCancel))
+            }
+            isTeacher && status == LessonConstants.LESSON_ACCEPTED -> {
+                if (!ended) add(Triple("Zamanı değiştir", false, onReschedule))
+                add(Triple("Dersi iptal et", true, onCancel))
+            }
+            isTeacher && status == LessonConstants.LESSON_DONE -> {
+                add(Triple("Yapıldı işaretini geri al", false) { onMarkDone(false) })
+                // Uygulama dışı dersler yalnızca öğretmenin kaydıdır; yanlış girileni silebilir
+                if (lesson.external) add(Triple("Sil", true, onDelete))
+            }
+            isTeacher && inactive -> add(Triple("Sil", true, onDelete))
+        }
+        if (!lesson.external) add(Triple("Mesaj gönder", false) { onMessage(otherId, otherName) })
+    }
+    var menuOpen by remember { mutableStateOf(false) }
 
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = appCardColors(), border = appCardBorder(),
+        colors = appCardColors(),
+        border = if (needsMark) androidx.compose.foundation.BorderStroke(1.dp, SecondaryOrange.copy(alpha = 0.45f)) else appCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f).then(
-                        if (lesson.external) Modifier else Modifier.clickable { onOpenProfile(otherId) }
-                    )
-                ) {
-                    LessonAvatar(otherName, otherPhoto, size = 40.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Column {
-                        Text(otherName.ifEmpty { if (isTeacher) "Öğrenci" else "Öğretmen" }, fontWeight = FontWeight.SemiBold)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                DateBlock(lesson.startAt, blockBg, blockFg)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f, fill = false).then(
+                                if (lesson.external) Modifier else Modifier.clickable { onOpenProfile(otherId) }
+                            )
+                        ) {
+                            LessonAvatar(otherName, otherPhoto, size = 24.dp)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                otherName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        // Yaklaşan derslerin hepsi kabul edilmiş; o etiketi tekrar tekrar göstermeye gerek yok
+                        if (!(status == LessonConstants.LESSON_ACCEPTED && !ended)) {
+                            Spacer(Modifier.width(6.dp))
+                            LessonStatusBadge(status, ended)
+                        }
+                    }
+                    Text(meta, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (lesson.external || lesson.seriesId.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (lesson.external) LessonTag("Uygulama dışı", Color.Gray)
+                            if (lesson.seriesId.isNotEmpty()) LessonTag("Haftalık", AccentTeal)
+                        }
+                    }
+                    if (lesson.note.isNotBlank()) {
                         Text(
-                            when {
-                                lesson.external -> "Uygulama dışı öğrencin"
-                                isTeacher -> "Öğrencin"
-                                else -> "Öğretmenin"
-                            },
+                            "Not: ${lesson.note}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (status == LessonConstants.LESSON_CANCELLED && lesson.cancelledBy.isNotEmpty()) {
+                        Text(
+                            "İptal eden: " + if (lesson.cancelledBy == viewer.uid) "Sen" else otherName,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
-                LessonStatusBadge(lesson.status, ended)
+                if (!busy && menu.isNotEmpty()) {
+                    Box {
+                        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Ders seçenekleri", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            menu.forEach { (label, destructive, action) ->
+                                DropdownMenuItem(
+                                    text = { Text(label, color = if (destructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface) },
+                                    onClick = { menuOpen = false; action() }
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                LessonTag(lesson.subject, SecondaryOrange)
-                if (lesson.seriesId.isNotEmpty()) LessonTag("Haftalık", AccentTeal)
-            }
-            Text(timeText, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            InfoRow("Süre", "${lesson.durationMinutes} dk")
-            InfoRow("Ücret", if (lesson.fee == 0) "Ücretsiz" else "${lesson.fee} ₺")
-            InfoRow("Ders şekli", LessonConstants.modeLabel(lesson.lessonMode))
-            InfoRow("Not", lesson.note)
-            if (lesson.status == LessonConstants.LESSON_CANCELLED && lesson.cancelledBy.isNotEmpty()) {
-                InfoRow("İptal eden", if (lesson.cancelledBy == viewer.uid) "Sen" else otherName)
-            }
-            if (isTeacher && lesson.status == LessonConstants.LESSON_ACCEPTED && ended) {
+
+            if (needsMark) {
                 Text(
                     "Ders yapıldıysa işaretle; aylık kazancına eklenir.",
                     style = MaterialTheme.typography.bodySmall,
@@ -313,42 +474,24 @@ private fun LessonSessionCard(
             }
 
             if (busy) {
-                LinearProgressIndicator(color = PrimaryPurple, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                LinearProgressIndicator(color = PrimaryPurple, modifier = Modifier.fillMaxWidth())
             } else {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp)
-                ) {
-                    when {
-                        // Öğrenci: daveti yanıtla
-                        !isTeacher && lesson.status == LessonConstants.LESSON_INVITED -> {
-                            Button(onClick = onAccept, colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)) { Text("Kabul et") }
-                            OutlinedButton(onClick = onDecline) { Text("Reddet") }
-                        }
-                        !isTeacher && lesson.status == LessonConstants.LESSON_ACCEPTED && !started -> {
-                            OutlinedButton(onClick = onCancel) { Text("İptal et") }
-                        }
-                        isTeacher && lesson.status == LessonConstants.LESSON_INVITED -> {
-                            OutlinedButton(onClick = onReschedule) { Text("Zamanı değiştir") }
-                            OutlinedButton(onClick = onCancel) { Text("Daveti geri çek") }
-                        }
-                        isTeacher && lesson.status == LessonConstants.LESSON_ACCEPTED -> {
-                            if (started) {
-                                Button(onClick = { onMarkDone(true) }, colors = ButtonDefaults.buttonColors(containerColor = SuccessTextLight)) { Text("Yapıldı") }
-                            }
-                            if (!ended) OutlinedButton(onClick = onReschedule) { Text("Zamanı değiştir") }
-                            OutlinedButton(onClick = onCancel) { Text("İptal et") }
-                        }
-                        isTeacher && lesson.status == LessonConstants.LESSON_DONE -> {
-                            TextButton(onClick = { onMarkDone(false) }) { Text("Yapıldı işaretini geri al") }
-                            // Uygulama dışı dersler yalnızca öğretmenin kaydıdır; yanlış girileni silebilir
-                            if (lesson.external) TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
-                        }
-                        isTeacher && lesson.status in listOf(LessonConstants.LESSON_DECLINED, LessonConstants.LESSON_CANCELLED) -> {
-                            TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
-                        }
+                when {
+                    // Öğrenci: daveti yanıtla
+                    !isTeacher && status == LessonConstants.LESSON_INVITED -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onAccept,
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Kabul et") }
+                        OutlinedButton(onClick = onDecline, modifier = Modifier.weight(1f)) { Text("Reddet") }
                     }
-                    if (!lesson.external) TextButton(onClick = { onMessage(otherId, otherName) }) { Text("Mesaj") }
+                    // Öğretmen: başlamış dersi işaretle
+                    isTeacher && status == LessonConstants.LESSON_ACCEPTED && started -> Button(
+                        onClick = { onMarkDone(true) },
+                        colors = ButtonDefaults.buttonColors(containerColor = SuccessTextLight),
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Yapıldı olarak işaretle") }
                 }
             }
         }
