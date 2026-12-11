@@ -79,7 +79,7 @@ object ImageCompressor {
 
             resultBytes
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("cotx", "İşlem başarısız: ${e.javaClass.simpleName}", e)
             byteArrayOf()
         }
     }

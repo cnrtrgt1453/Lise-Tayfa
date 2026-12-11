@@ -190,10 +190,6 @@ class QuestionRepository(
                         solDoc.reference.delete().await()
                     }
                 }
-                // 2. Delete image from Storage
-                runCatching {
-                    storage.reference.child("questions/$qId.jpg").delete().await()
-                }
                 // 3. Delete main document from Firestore physically
                 doc.reference.delete().await()
             }
@@ -577,19 +573,22 @@ class QuestionRepository(
     /**
      * Deletes a question document from Firestore and removes image from Storage if available
      */
-    suspend fun deleteQuestion(questionId: String, userId: String): Result<Unit> = runCatching {
+    /**
+     * Soruyu siler. Soru sahibi silerken soru ve profildeki askedCount sayacı aynı batch'te güncellenir
+     * (kurallar sayacın yalnızca kendi sorusu silinirken düşmesine izin verir). Yönetici ([asAdmin])
+     * başkasının sorusunu silebilir; o zaman yazarın sayacına dokunulmaz.
+     */
+    suspend fun deleteQuestion(questionId: String, userId: String, asAdmin: Boolean = false): Result<Unit> = runCatching {
         val docRef = firestore.collection("questions").document(questionId)
         val snapshot = docRef.get().await()
         val question = snapshot.toObject(Question::class.java) ?: throw Exception("Soru bulunamadı")
 
-        if (question.authorId != userId) {
+        val isOwner = question.authorId == userId
+        if (!isOwner && !asAdmin) {
             throw IllegalAccessException("Bu soruyu silme yetkiniz yok")
         }
 
-        // Delete main document
-        docRef.delete().await()
-
-        // Delete solutions subcollection
+        // Önce yorumlar (soru sahibi / yönetici silebilir), sonra soru
         runCatching {
             val solutionsSnapshot = docRef.collection("solutions").get().await()
             for (solDoc in solutionsSnapshot.documents) {
@@ -597,20 +596,30 @@ class QuestionRepository(
             }
         }
 
-        // Delete image from Storage if present
-        runCatching {
-            val storageRef = storage.reference.child("questions/$questionId.jpg")
-            storageRef.delete().await()
-        }
-
-        // Decrement askedCount in user profile
-        runCatching {
-            firestore.collection("users").document(userId).set(
-                mapOf("askedCount" to FieldValue.increment(-1)),
-                SetOptions.merge()
-            ).await()
+        val userRef = firestore.collection("users").document(userId)
+        val askedCount = if (isOwner) runCatching { userRef.get().await().getLong("askedCount") ?: 0L }.getOrDefault(0L) else 0L
+        if (isOwner && askedCount > 0) {
+            firestore.batch()
+                .delete(docRef)
+                .update(
+                    userRef,
+                    mapOf(
+                        "askedCount" to FieldValue.increment(-1),
+                        "lastDeletedQuestionId" to questionId
+                    )
+                )
+                .commit().await()
+        } else {
+            docRef.delete().await()
         }
         Unit
+    }
+
+    /** Yorumu siler (yorum sahibi, soru sahibi ya da yönetici; kurallar doğrular) */
+    suspend fun deleteSolution(questionId: String, solutionId: String): Result<Unit> = runCatching {
+        firestore.collection("questions").document(questionId)
+            .collection("solutions").document(solutionId)
+            .delete().await()
     }
 
     /**

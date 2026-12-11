@@ -92,7 +92,7 @@ object NotificationHelper {
         } catch (e: SecurityException) {
             // Permission not granted on Android 13+
         } catch (e: Exception) {
-            e.printStackTrace()
+            android.util.Log.w("cotx", "İşlem başarısız: ${e.javaClass.simpleName}", e)
         }
     }
 }

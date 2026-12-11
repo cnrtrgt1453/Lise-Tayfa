@@ -194,6 +194,10 @@ fun CotxNavGraph(
 
     androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+    androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+    // E-postasını doğrulamamış kullanıcıya üstte uyarı bandı (giriş yapılmışsa)
+    com.cotx.app.ui.components.EmailVerificationBanner(userId = currentUser?.uid.orEmpty())
+    androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.weight(1f)) {
     NavHost(
         navController = navController,
         startDestination = startDestination
@@ -463,6 +467,7 @@ fun CotxNavGraph(
                 questionId = questionId,
                 currentUser = UserSummary(id = user.uid, displayName = user.displayName, avatarUrl = user.photoUrl),
                 followingUserIds = user.following,
+                isAdmin = isAdmin,
                 onNavigateToProfile = { targetUserId ->
                     navController.navigate(Screen.Profile.createRoute(targetUserId))
                 },
@@ -935,6 +940,8 @@ fun CotxNavGraph(
             )
         }
     }
+    } // Box (weight)
+    } // Column
 
     if (showTeacherGate && gateTab != null) {
         TeacherVerificationGateScreen(

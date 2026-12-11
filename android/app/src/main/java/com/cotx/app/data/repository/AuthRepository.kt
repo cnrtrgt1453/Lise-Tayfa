@@ -39,15 +39,42 @@ class AuthRepository(
 
         firestore.collection("users").document(uid).set(user).await()
         runCatching { UserPrivateDataStore.saveEmail(firestore, uid, email).await() }
+        // E-posta doğrulanmadan paylaşım ve mesajlaşma yapılamaz (firestore.rules verifiedEmail)
+        runCatching { authResult.user?.sendEmailVerification()?.await() }
         syncFcmToken(uid)
         user
+    }
+
+    /** E-posta/şifre ile girmiş ve e-postasını henüz doğrulamamış mı? (Google hesapları doğrulanmış sayılır) */
+    fun needsEmailVerification(): Boolean {
+        val user = auth.currentUser ?: return false
+        val passwordProvider = user.providerData.any { it.providerId == "password" }
+        val googleProvider = user.providerData.any { it.providerId == "google.com" }
+        return passwordProvider && !googleProvider && !user.isEmailVerified
+    }
+
+    suspend fun sendVerificationEmail(): Result<Unit> = runCatching {
+        auth.currentUser?.sendEmailVerification()?.await()
+        Unit
+    }
+
+    /**
+     * Kullanıcı bağlantıya tıkladıktan sonra çağrılır: hesabı yeniler ve kimlik jetonunu tazeler
+     * (kurallar e-posta doğrulamasını jetondan okur). Doğrulandıysa true döner.
+     */
+    suspend fun refreshEmailVerification(): Result<Boolean> = runCatching {
+        val user = auth.currentUser ?: return@runCatching false
+        user.reload().await()
+        val refreshed = auth.currentUser ?: return@runCatching false
+        if (refreshed.isEmailVerified) refreshed.getIdToken(true).await()
+        refreshed.isEmailVerified
     }
 
     suspend fun loginUser(email: String, pass: String): Result<User> = runCatching {
         val authResult = auth.signInWithEmailAndPassword(email, pass).await()
         val uid = authResult.user?.uid ?: throw Exception("User UID is null")
         val doc = firestore.collection("users").document(uid).get().await()
-        val user = doc.toObject(User::class.java) ?: throw Exception("User data not found")
+        val user = withOwnBlocks(uid, doc.toObject(User::class.java)) ?: throw Exception("User data not found")
         syncFcmToken(uid)
         user
     }
@@ -60,7 +87,7 @@ class AuthRepository(
 
         val userDoc = firestore.collection("users").document(uid).get().await()
         val user = if (userDoc.exists()) {
-            userDoc.toObject(User::class.java) ?: throw Exception("Kullanıcı profili alınamadı.")
+            withOwnBlocks(uid, userDoc.toObject(User::class.java)) ?: throw Exception("Kullanıcı profili alınamadı.")
         } else {
             val newUser = User(
                 uid = uid,
@@ -94,7 +121,7 @@ class AuthRepository(
     suspend fun getCurrentUserProfile(): Result<User?> = runCatching {
         val uid = currentUser?.uid ?: return@runCatching null
         val doc = firestore.collection("users").document(uid).get().await()
-        doc.toObject(User::class.java)
+        withOwnBlocks(uid, doc.toObject(User::class.java))
     }
 
     suspend fun updateExamType(uid: String, examType: String): Result<Unit> = runCatching {
@@ -161,7 +188,7 @@ class AuthRepository(
         firestore.collection("users").document(uid).update(updates).await()
 
         val updatedDoc = firestore.collection("users").document(uid).get().await()
-        updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
+        withOwnBlocks(uid, updatedDoc.toObject(User::class.java)) ?: throw Exception("Profil güncellenemedi")
     }
 
     /** Yalnızca onay belgesini yükler (onay ekranından); profil alanlarına dokunmaz */
@@ -256,7 +283,7 @@ class AuthRepository(
         firestore.collection("users").document(uid).update(updates).await()
 
         val updatedDoc = firestore.collection("users").document(uid).get().await()
-        updatedDoc.toObject(User::class.java) ?: throw Exception("Profil güncellenemedi")
+        withOwnBlocks(uid, updatedDoc.toObject(User::class.java)) ?: throw Exception("Profil güncellenemedi")
     }
 
     /**
@@ -306,7 +333,7 @@ class AuthRepository(
                             break
                         }
                     } catch (e: Exception) {
-                        e.printStackTrace()
+                        android.util.Log.w("cotx", "İşlem başarısız: ${e.javaClass.simpleName}", e)
                     }
                 }
 
@@ -346,7 +373,37 @@ class AuthRepository(
 
     suspend fun getUserProfile(userId: String): Result<User?> = runCatching {
         val doc = firestore.collection("users").document(userId).get().await()
-        doc.toObject(User::class.java)
+        withOwnBlocks(userId, doc.toObject(User::class.java))
+    }
+
+    // ---------------- Gizli engel listesi ----------------
+    // Engellenenler herkese açık profilde değil, yalnızca sahibinin okuyabildiği
+    // users/{uid}/private/blocks belgesinde ("ids") tutulur (firestore.rules blockedBy).
+
+    private fun blocksRef(uid: String) =
+        firestore.collection("users").document(uid).collection("private").document("blocks")
+
+    /**
+     * Kendi profilimse gizli engel listesini [User.blockedUsers] içine ekler ve eski sürümlerden
+     * kalan herkese açık "blockedUsers" alanını gizli belgeye taşıyıp profilden siler.
+     * Başkasının profilinde dokunmaz.
+     */
+    private suspend fun withOwnBlocks(uid: String, user: User?): User? {
+        if (user == null || uid.isEmpty() || uid != auth.currentUser?.uid) return user
+        val ref = blocksRef(uid)
+        val privateIds = runCatching {
+            (ref.get().await().get("ids") as? List<*>)?.filterIsInstance<String>() ?: emptyList()
+        }.getOrDefault(emptyList())
+        if (user.blockedUsers.isNotEmpty()) {
+            runCatching {
+                ref.set(
+                    mapOf("ids" to FieldValue.arrayUnion(*user.blockedUsers.toTypedArray())),
+                    com.google.firebase.firestore.SetOptions.merge()
+                ).await()
+                firestore.collection("users").document(uid).update("blockedUsers", FieldValue.delete()).await()
+            }
+        }
+        return user.copy(blockedUsers = (privateIds + user.blockedUsers).distinct())
     }
 
     suspend fun getUsersByIds(userIds: List<String>): Result<List<User>> = runCatching {
@@ -408,10 +465,14 @@ class AuthRepository(
     }
 
     suspend fun blockUser(currentUserId: String, targetUserId: String): Result<Unit> = runCatching {
-        // Remove mutual follow relationships and add to blockedUsers
+        // Engel listesi gizli belgeye yazılır; karşılıklı takip ilişkileri kaldırılır
+        blocksRef(currentUserId)
+            .set(
+                mapOf("ids" to FieldValue.arrayUnion(targetUserId)),
+                com.google.firebase.firestore.SetOptions.merge()
+            ).await()
         firestore.collection("users").document(currentUserId)
             .update(
-                "blockedUsers", FieldValue.arrayUnion(targetUserId),
                 "following", FieldValue.arrayRemove(targetUserId),
                 "followers", FieldValue.arrayRemove(targetUserId)
             ).await()
@@ -423,8 +484,16 @@ class AuthRepository(
     }
 
     suspend fun unblockUser(currentUserId: String, targetUserId: String): Result<Unit> = runCatching {
-        firestore.collection("users").document(currentUserId)
-            .update("blockedUsers", FieldValue.arrayRemove(targetUserId)).await()
+        blocksRef(currentUserId)
+            .set(
+                mapOf("ids" to FieldValue.arrayRemove(targetUserId)),
+                com.google.firebase.firestore.SetOptions.merge()
+            ).await()
+        // Eski sürümden kalan herkese açık listede de varsa çıkar
+        runCatching {
+            firestore.collection("users").document(currentUserId)
+                .update("blockedUsers", FieldValue.arrayRemove(targetUserId)).await()
+        }
     }
 
     suspend fun reportUser(

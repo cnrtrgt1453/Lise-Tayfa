@@ -1,0 +1,13 @@
+rules_version = '2';
+
+// cotx şu an Firebase Storage kullanmıyor: görseller base64 olarak Firestore'da tutulur
+// (bkz. android/.../util/StorageBuckets.kt). Storage etkinleştirilirse bucket herkese açık
+// kalmasın diye tüm okuma/yazma kapalıdır. Storage'a geçilecekse yalnızca giriş yapmış kullanıcının
+// kendi yoluna, boyut ve içerik türü sınırıyla yazabileceği kurallar burada tanımlanmalıdır.
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

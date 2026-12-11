@@ -658,17 +658,9 @@ fun QuestionCard(
             // Question Image
             if (question.imageUrl.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
-                val imageModel: Any = remember(question.imageUrl) {
-                    if (question.imageUrl.startsWith("data:image")) {
-                        try {
-                            val base64Data = question.imageUrl.substringAfter(",")
-                            android.util.Base64.decode(base64Data, android.util.Base64.DEFAULT)
-                        } catch (e: Exception) {
-                            question.imageUrl
-                        }
-                    } else {
-                        question.imageUrl
-                    }
+                // İzin verilmeyen dış adresler gösterilmez (bkz. ImageModelResolver)
+                val imageModel: Any? = remember(question.imageUrl) {
+                    com.cotx.app.util.ImageModelResolver.resolve(question.imageUrl)
                 }
 
                 Box {

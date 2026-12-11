@@ -45,6 +45,8 @@ fun QuestionDetailScreen(
     questionId: String,
     currentUser: UserSummary,
     followingUserIds: List<String> = emptyList(),
+    // Yönetici uygunsuz soru ve yorumları silebilir (firestore.rules isAdmin)
+    isAdmin: Boolean = false,
     repository: QuestionRepository = QuestionRepository(),
     onNavigateToProfile: (userId: String) -> Unit = {},
     onNavigateToExplore: () -> Unit = {},
@@ -58,6 +60,7 @@ fun QuestionDetailScreen(
     var solutionText by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(true) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+    var solutionToDelete by remember { mutableStateOf<Solution?>(null) }
     var solutionToReport by remember { mutableStateOf<Solution?>(null) }
     var replyingToSolution by remember { mutableStateOf<Solution?>(null) }
     var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
@@ -100,7 +103,7 @@ fun QuestionDetailScreen(
                     }
                 },
                 actions = {
-                    if (question != null && question?.authorId == currentUser.id) {
+                    if (question != null && (question?.authorId == currentUser.id || isAdmin)) {
                         IconButton(onClick = { showDeleteConfirmDialog = true }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -295,7 +298,7 @@ fun QuestionDetailScreen(
                         onClick = {
                             showDeleteConfirmDialog = false
                             coroutineScope.launch {
-                                repository.deleteQuestion(questionId, currentUser.id).onSuccess {
+                                repository.deleteQuestion(questionId, currentUser.id, asAdmin = isAdmin).onSuccess {
                                     onNavigateBack()
                                 }
                             }
@@ -451,10 +454,10 @@ fun QuestionDetailScreen(
                                 }
                             },
                             onFollowToggleClick = {},
-                            onDeleteQuestionClick = if (currentQ.authorId == currentUser.id) {
+                            onDeleteQuestionClick = if (currentQ.authorId == currentUser.id || isAdmin) {
                                 {
                                     coroutineScope.launch {
-                                        repository.deleteQuestion(questionId, currentUser.id).onSuccess {
+                                        repository.deleteQuestion(questionId, currentUser.id, asAdmin = isAdmin).onSuccess {
                                             onNavigateBack()
                                         }
                                     }
@@ -507,10 +510,45 @@ fun QuestionDetailScreen(
                         onImageClick = { imageUrl ->
                             fullScreenImageUrl = imageUrl
                         },
-                        onReportClick = { solutionToReport = solution }
+                        onReportClick = { solutionToReport = solution },
+                        // Yorumu sahibi, sorunun sahibi ya da yönetici silebilir
+                        onDeleteClick = if (solution.authorId == currentUser.id ||
+                            question?.authorId == currentUser.id || isAdmin
+                        ) {
+                            { solutionToDelete = solution }
+                        } else null
                     )
                 }
             }
+        }
+
+        if (solutionToDelete != null) {
+            AlertDialog(
+                onDismissRequest = { solutionToDelete = null },
+                title = { Text("Yorumu sil", fontWeight = FontWeight.Bold) },
+                text = { Text("Bu yorumu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.") },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            val target = solutionToDelete
+                            solutionToDelete = null
+                            if (target != null) {
+                                coroutineScope.launch {
+                                    repository.deleteSolution(questionId, target.id).onSuccess {
+                                        solutions = solutions.filter { it.id != target.id }
+                                    }.onFailure {
+                                        android.widget.Toast.makeText(context, "Yorum silinemedi.", android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) { Text("Sil", fontWeight = FontWeight.Bold) }
+                },
+                dismissButton = {
+                    TextButton(onClick = { solutionToDelete = null }) { Text("İptal") }
+                }
+            )
         }
 
         if (fullScreenImageUrl != null) {
@@ -576,7 +614,8 @@ fun SolutionItem(
     onLikeClick: () -> Unit = {},
     onReplyClick: () -> Unit = {},
     onImageClick: (imageUrl: String) -> Unit = {},
-    onReportClick: () -> Unit = {}
+    onReportClick: () -> Unit = {},
+    onDeleteClick: (() -> Unit)? = null
 ) {
     val isLiked = solution.likedBy.contains(currentUserId)
 
@@ -647,6 +686,20 @@ fun SolutionItem(
                         Icon(Icons.Default.CheckCircle, contentDescription = "Doğru Çözüm", tint = AccentTeal)
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Doğru Çözüm", color = readableText(AccentTeal), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (onDeleteClick != null) {
+                    IconButton(
+                        onClick = onDeleteClick,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Yorumu sil",
+                            tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f),
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
 

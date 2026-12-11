@@ -22,6 +22,17 @@ service cloud.firestore {
         || (get(path).data.get('role', '') == 'teacher'
             && get(path).data.get('teacherVerified', false) != true);
     }
+    // E-posta/şifre ile kayıt olanlar e-postasını doğrulamadan içerik paylaşamaz / mesaj atamaz
+    // (Google ile girişte e-posta zaten doğrulanmıştır).
+    function verifiedEmail() {
+      return request.auth != null
+        && (request.auth.token.get('email_verified', false) == true
+            || request.auth.token.firebase.sign_in_provider != 'password');
+    }
+    // İçerik paylaşma / mesajlaşma ön koşulu
+    function canPost() {
+      return verifiedEmail() && !isUnverifiedTeacher();
+    }
     function hasProfile() {
       return request.auth != null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
@@ -94,6 +105,20 @@ service cloud.firestore {
     function maxPhoto() {
       return 400000;
     }
+    // Görsel alanı: boş, uygulamanın ürettiği base64 görsel ya da Google profil fotoğrafı / Firebase Storage
+    // adresi olmalı. Rastgele dış adresler (görüntüleyenlerin IP'sini toplayan sunucular) kabul edilmez.
+    function imageOk(d, field, max) {
+      return !d.keys().hasAny([field])
+        || d[field] == null
+        || (d[field] is string
+            && d[field].size() <= max
+            && (d[field] == ''
+                || d[field].matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]*$')
+                || d[field].matches('^https://(lh[0-9][.]googleusercontent[.]com|firebasestorage[.]googleapis[.]com)/[^ ]*$')));
+    }
+    function photoOk(d, field) {
+      return imageOk(d, field, maxPhoto());
+    }
 
     // ORTAK: Alan doğrulama yardımcıları
     // Alan yoksa geçerli sayılır; varsa metin olmalı ve en fazla `max` karakter olmalı
@@ -127,8 +152,12 @@ service cloud.firestore {
     }
 
     // ORTAK: Engelleme. uid kullanıcısı isteği yapanı engellediyse true
+    // Engel listesi users/{uid}/private/blocks belgesinde (ids) gizli tutulur; eski sürümlerin
+    // herkese açık "blockedUsers" alanı da geçiş süresince dikkate alınır.
     function blockedBy(uid) {
-      return request.auth.uid in get(/databases/$(database)/documents/users/$(uid)).data.get('blockedUsers', []);
+      let blocks = /databases/$(database)/documents/users/$(uid)/private/blocks;
+      return request.auth.uid in get(/databases/$(database)/documents/users/$(uid)).data.get('blockedUsers', [])
+        || (exists(blocks) && request.auth.uid in get(blocks).data.get('ids', []));
     }
 
     // ORTAK: İstemcinin yazdığı zaman damgası makul olmalı (±1 gün cihaz saati toleransı)
@@ -165,8 +194,11 @@ service cloud.firestore {
 
       // Kullanıcılar sadece kendi adlarına, sıfır beğeni/yorumla soru oluşturabilir
       allow create: if request.auth != null
-                    && !isUnverifiedTeacher()
+                    && canPost()
                     && request.resource.data.authorId == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['id', 'authorId', 'authorName', 'authorPhotoUrl', 'imageUrl',
+                         'examType', 'subject', 'topic', 'title', 'displayTitle', 'description', 'mode', 'solved',
+                         'isSolved', 'solvedSolutionId', 'likeCount', 'commentCount', 'likedBy', 'createdAt', 'expiresAt'])
                     && request.resource.data.get('likeCount', 0) == 0
                     && request.resource.data.get('likedBy', []).size() == 0
                     && request.resource.data.get('commentCount', 0) == 0
@@ -179,8 +211,8 @@ service cloud.firestore {
 
       function validQuestionContent(d) {
         return optionalString(d, 'authorName', 100)
-          && optionalString(d, 'authorPhotoUrl', maxPhoto())
-          && optionalString(d, 'imageUrl', 1000000)
+          && photoOk(d, 'authorPhotoUrl')
+          && imageOk(d, 'imageUrl', 1000000)
           && optionalString(d, 'examType', 30)
           && optionalString(d, 'subject', 50)
           && optionalString(d, 'topic', 200)
@@ -190,9 +222,12 @@ service cloud.firestore {
           && optionalString(d, 'mode', 50);
       }
 
-      // Sadece sorunun sahibi soruyu silebilir (veya admin)
+      // Sorunun sahibi ya da yönetici silebilir; süresi dolan soruyu herkes silebilir (otomatik temizlik)
       allow delete: if request.auth != null
-                    && resource.data.authorId == request.auth.uid;
+                    && (resource.data.authorId == request.auth.uid
+                        || isAdmin()
+                        || (resource.data.get('expiresAt', null) is timestamp
+                            && resource.data.expiresAt < request.time));
 
       // Yorum eklenince commentCount +1: aynı batch'te bu soruya yeni bir çözüm/yorum
       // oluşturulmuş olmalı (lastSolutionId = yeni yorumun kimliği; yorum batch'ten önce
@@ -214,8 +249,9 @@ service cloud.firestore {
       // - Herkes: kendi beğenisini ekleyip çıkarabilir, yorum ekleyince sayacı +1 artırabilir
       allow update: if request.auth != null && (
         (resource.data.authorId == request.auth.uid
-          && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'commentCount', 'lastSolutionId',
-                                        'createdAt', 'expiresAt'])
+          && likeChangedKeys().hasOnly(['authorName', 'authorPhotoUrl', 'imageUrl', 'examType', 'subject', 'topic',
+                                        'title', 'displayTitle', 'description', 'mode', 'solved', 'isSolved',
+                                        'solvedSolutionId'])
           && validQuestionContent(request.resource.data)
           && nameUnchangedOrOk('authorName')) ||
         isValidLikeToggle() ||
@@ -226,8 +262,14 @@ service cloud.firestore {
       match /solutions/{solutionId} {
         allow read: if request.auth != null;
         allow create: if request.auth != null
-                      && !isUnverifiedTeacher()
+                      && canPost()
                       && request.resource.data.authorId == request.auth.uid
+                      && request.resource.data.keys().hasOnly(['id', 'questionId', 'authorId', 'authorName', 'authorPhotoUrl',
+                           'contentText', 'solutionImageUrl', 'acceptedAnswer', 'isAcceptedAnswer', 'upvotes',
+                           'likeCount', 'likedBy', 'replyToSolutionId', 'replyToAuthorName', 'createdAt'])
+                      && request.resource.data.get('upvotes', 0) == 0
+                      && request.resource.data.get('acceptedAnswer', false) == false
+                      && request.resource.data.get('isAcceptedAnswer', false) == false
                       && request.resource.data.get('likeCount', 0) == 0
                       && request.resource.data.get('likedBy', []).size() == 0
                       && request.resource.data.get('questionId', questionId) == questionId
@@ -237,18 +279,28 @@ service cloud.firestore {
         function validSolutionContent(d) {
           return optionalString(d, 'contentText', 5000)
             && optionalString(d, 'authorName', 100)
-            && optionalString(d, 'authorPhotoUrl', maxPhoto())
-            && optionalString(d, 'solutionImageUrl', 1000000)
+            && photoOk(d, 'authorPhotoUrl')
+            && imageOk(d, 'solutionImageUrl', 1000000)
             && optionalString(d, 'replyToSolutionId', 100)
             && optionalString(d, 'replyToAuthorName', 100);
         }
+        function parentQuestion() {
+          return /databases/$(database)/documents/questions/$(questionId);
+        }
+        // Yorumun sahibi, yönetici ya da sorunun sahibi silebilir; soru silinmiş ya da süresi dolmuşsa
+        // herkes silebilir (artık yorumların temizliği)
         allow delete: if request.auth != null
-                      && resource.data.authorId == request.auth.uid;
+                      && (resource.data.authorId == request.auth.uid
+                          || isAdmin()
+                          || !exists(parentQuestion())
+                          || get(parentQuestion()).data.authorId == request.auth.uid
+                          || (get(parentQuestion()).data.get('expiresAt', null) is timestamp
+                              && get(parentQuestion()).data.expiresAt < request.time));
         // Yorum sahibi içeriği düzenleyebilir (yazar ve beğenilere dokunmadan)
         // VEYA herkes kendi beğenisini ekleyip çıkarabilir
         allow update: if request.auth != null && (
           (resource.data.authorId == request.auth.uid
-            && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'questionId', 'createdAt'])
+            && likeChangedKeys().hasOnly(['contentText', 'solutionImageUrl', 'authorName', 'authorPhotoUrl'])
             && validSolutionContent(request.resource.data)
             && nameUnchangedOrOk('authorName')) ||
           isValidLikeToggle()
@@ -275,7 +327,7 @@ service cloud.firestore {
       function protectedKeys() {
         return ['pro', 'isPro', 'badges', 'solvedCount', 'askedCount',
                 'subjectCounts', 'lastQuestionId', 'createdAt', 'uid', 'followers',
-                'teacherVerified', 'teacherVerifiedAt'];  // Öğretmen onayı yalnızca yönetici tarafından verilir
+                'teacherVerified', 'teacherVerifiedAt', 'lastDeletedQuestionId'];  // Öğretmen onayı yalnızca yönetici tarafından verilir
       }
 
       // Rol ("student" / "teacher") yalnızca bir kez, boşken seçilebilir; sonra değiştirilemez
@@ -343,7 +395,7 @@ service cloud.firestore {
           && (
             onlyOwnUidRemovedOrUnchanged('followers') ||
             (onlyOwnUidAdded('followers')
-              && !(request.auth.uid in resource.data.get('blockedUsers', [])))
+              && !blockedBy(userId))
           );
       }
 
@@ -367,8 +419,9 @@ service cloud.firestore {
           && (d.get('role', '') == '' || lockedRoleOk(userId, d.get('role', '')))
           && d.get('teacherVerified', false) == false
           && d.get('teacherVerifiedAt', null) == null
-          && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId'])
-          && validDisplayName(d);
+          && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId', 'lastDeletedQuestionId'])
+          && validDisplayName(d)
+          && photoOk(d, 'photoUrl');
       }
 
       // Normal profil düzenleme: korunan alanlara dokunmaz
@@ -379,7 +432,8 @@ service cloud.firestore {
           && ownFollowersOnlyShrink()
           && validRoleChange()
           && validTeacherFields(request.resource.data)
-          && (!changedKeys().hasAny(['displayName']) || validDisplayName(request.resource.data));
+          && (!changedKeys().hasAny(['displayName']) || validDisplayName(request.resource.data))
+          && (!changedKeys().hasAny(['photoUrl']) || photoOk(request.resource.data, 'photoUrl'));
       }
 
       // Soru paylaşınca sayaç +1: aynı batch'te yeni bir soru oluşturulmuş olmalı
@@ -402,8 +456,17 @@ service cloud.firestore {
       }
 
       // Soru silinince sayaç -1 (yalnızca kullanıcının kendi sayacını düşürür, sıfırın altına inemez)
+      // Soru silinince sayaç -1: aynı batch'te kullanıcının kendi sorusu silinmeli
+      // (lastDeletedQuestionId = silinen sorunun kimliği; soru batch'ten önce vardı, sonra yok)
       function askedCountDecrement() {
-        return changedKeys().hasOnly(['askedCount'])
+        let qid = request.resource.data.lastDeletedQuestionId;
+        let qPath = /databases/$(database)/documents/questions/$(qid);
+        return changedKeys().hasOnly(['askedCount', 'lastDeletedQuestionId'])
+          && changedKeys().hasAll(['askedCount', 'lastDeletedQuestionId'])
+          && qid is string
+          && exists(qPath)
+          && !existsAfter(qPath)
+          && get(qPath).data.authorId == request.auth.uid
           && request.resource.data.askedCount == resource.data.get('askedCount', 0) - 1
           && request.resource.data.askedCount >= 0;
       }
@@ -469,7 +532,7 @@ service cloud.firestore {
           request.auth.uid == userId ||
           (validRoom(roomId)
             && userId in roomId.split('_')
-            && !isUnverifiedTeacher()
+            && canPost()
             && teacherContactOk(roomId)
             && dmAllowed(roomId)
             && !blockedBy(userId)
@@ -478,7 +541,7 @@ service cloud.firestore {
             && request.resource.data.otherUserId == request.auth.uid
             && request.resource.data.chatRoomId == roomId
             && nameOk(request.resource.data, 'otherUserName')
-            && optionalString(request.resource.data, 'otherUserPhotoUrl', maxPhoto())
+            && photoOk(request.resource.data, 'otherUserPhotoUrl')
             && optionalString(request.resource.data, 'lastMessage', 5000))
         );
       }
@@ -515,7 +578,7 @@ service cloud.firestore {
                                     'questionId', 'targetId', 'type', 'message', 'isRead', 'read', 'createdAt'])
           && optionalString(nd(), 'id', 128)
           && optionalString(nd(), 'senderName', 100)
-          && optionalString(nd(), 'senderPhotoUrl', maxPhoto())
+          && photoOk(nd(), 'senderPhotoUrl')
           && optionalString(nd(), 'questionId', 128)
           && optionalString(nd(), 'targetId', 128)
           && nd().message is string
@@ -583,6 +646,7 @@ service cloud.firestore {
 
       // Kullanıcı yalnızca KENDİ adına, başka bir kullanıcıya bildirim oluşturabilir
       allow create: if hasProfile()
+                    && verifiedEmail()
                     && nd().senderId == me()
                     && nd().userId is string
                     && nd().userId != me()
@@ -606,13 +670,17 @@ service cloud.firestore {
     match /global_chat/{messageId} {
       allow read: if request.auth != null;
       allow create: if request.auth != null
-                    && !isUnverifiedTeacher()
+                    && canPost()
                     && request.resource.data.senderId == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['id', 'senderId', 'senderName', 'senderPhotoUrl', 'text',
+                         'global', 'isGlobal', 'chatRoomId', 'createdAt'])
                     && requiredString(request.resource.data, 'text', 1, 2000)
                     && optionalString(request.resource.data, 'senderName', 100)
                     && nameOk(request.resource.data, 'senderName')
-                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto());
-      allow update, delete: if false;
+                    && photoOk(request.resource.data, 'senderPhotoUrl');
+      // Yönetici uygunsuz mesajı silebilir
+      allow delete: if isAdmin();
+      allow update: if false;
     }
 
     // 5. ÖZEL MESAJLAŞMA ODALARI (chat_rooms)
@@ -624,15 +692,17 @@ service cloud.firestore {
       allow read: if isParticipant();
       allow create: if isParticipant()
                     && validRoom(roomId)
-                    && !isUnverifiedTeacher()
+                    && canPost()
                     && teacherContactOk(roomId)
                     && dmAllowed(roomId)
                     && !blockedBy(otherInRoom(roomId))
                     && request.resource.data.senderId == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['id', 'senderId', 'senderName', 'senderPhotoUrl', 'text',
+                         'global', 'isGlobal', 'chatRoomId', 'createdAt'])
                     && requiredString(request.resource.data, 'text', 1, 5000)
                     && optionalString(request.resource.data, 'senderName', 100)
                     && nameOk(request.resource.data, 'senderName')
-                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto())
+                    && photoOk(request.resource.data, 'senderPhotoUrl')
                     && recentTimestamp(request.resource.data, 'createdAt');
       // Kişi kendi mesajını her zaman silebilir. Karşı tarafın mesajı yalnızca 5 günlük otomatik
       // temizlik için (en az 4 günlük; cihaz saati toleransı) silinebilir: şikayet delili korunur.
@@ -647,7 +717,10 @@ service cloud.firestore {
     // Öğrenci talep açar; tüm onaylı öğretmenler görür ve teklif verir; öğrenci bir teklifi kabul eder.
     match /lesson_requests/{requestId} {
       function validRequest(d) {
-        return d.examType in ['TYT/AYT', 'LGS', 'KPSS']
+        return d.keys().hasOnly(['id', 'studentId', 'studentName', 'studentPhotoUrl', 'examType', 'subject', 'topic',
+                                 'description', 'budgetMin', 'budgetMax', 'lessonMode', 'city', 'district',
+                                 'availableDays', 'availableTimes', 'status', 'acceptedTeacherId', 'createdAt'])
+          && d.examType in ['TYT/AYT', 'LGS', 'KPSS']
           && requiredString(d, 'subject', 1, 50)
           && requiredString(d, 'topic', 1, 100)
           && requiredString(d, 'description', 10, 1000)
@@ -659,7 +732,7 @@ service cloud.firestore {
           && d.availableDays is list && d.availableDays.size() <= 7
           && d.availableTimes is list && d.availableTimes.size() <= 3
           && optionalString(d, 'studentName', 100)
-          && optionalString(d, 'studentPhotoUrl', maxPhoto());
+          && photoOk(d, 'studentPhotoUrl');
       }
       function offerPath(tid) {
         return /databases/$(database)/documents/lesson_requests/$(requestId)/offers/$(tid);
@@ -682,6 +755,7 @@ service cloud.firestore {
       allow read: if request.auth != null
                   && (resource.data.studentId == request.auth.uid || isVerifiedTeacher());
       allow create: if isStudent()
+                    && verifiedEmail()
                     && request.resource.data.studentId == request.auth.uid
                     && request.resource.data.status == 'open'
                     && request.resource.data.get('acceptedTeacherId', '') == ''
@@ -703,7 +777,7 @@ service cloud.firestore {
           return d.hourlyFee is int && d.hourlyFee >= 0 && d.hourlyFee <= 100000
             && requiredString(d, 'message', 1, 500)
             && optionalString(d, 'teacherName', 100)
-            && optionalString(d, 'teacherPhotoUrl', maxPhoto());
+            && photoOk(d, 'teacherPhotoUrl');
         }
         function offerChangedKeys() {
           return request.resource.data.diff(resource.data).affectedKeys();
@@ -714,6 +788,9 @@ service cloud.firestore {
         allow create: if request.auth != null
                       && request.auth.uid == teacherId
                       && isVerifiedTeacher()
+                      && verifiedEmail()
+                      && request.resource.data.keys().hasOnly(['teacherId', 'teacherName', 'teacherPhotoUrl', 'hourlyFee',
+                           'message', 'status', 'createdAt'])
                       && parentRequest().status == 'open'
                       && request.resource.data.teacherId == teacherId
                       && request.resource.data.status == 'pending'
@@ -746,7 +823,9 @@ service cloud.firestore {
     // Onaylı öğretmen ilan açar; herkes görür; öğrenci başvurur, öğretmen kabul ya da reddeder.
     match /lesson_listings/{listingId} {
       function validListing(d) {
-        return requiredString(d, 'title', 5, 100)
+        return d.keys().hasOnly(['id', 'teacherId', 'teacherName', 'teacherPhotoUrl', 'title', 'description',
+                                 'examTypes', 'subjects', 'hourlyFee', 'lessonMode', 'city', 'active', 'createdAt'])
+          && requiredString(d, 'title', 5, 100)
           && requiredString(d, 'description', 20, 1500)
           && d.examTypes is list && d.examTypes.size() >= 1 && d.examTypes.size() <= 3
           && d.subjects is list && d.subjects.size() >= 1 && d.subjects.size() <= 10
@@ -755,11 +834,12 @@ service cloud.firestore {
           && optionalString(d, 'city', 50)
           && d.active is bool
           && optionalString(d, 'teacherName', 100)
-          && optionalString(d, 'teacherPhotoUrl', maxPhoto());
+          && photoOk(d, 'teacherPhotoUrl');
       }
 
       allow read: if request.auth != null;
       allow create: if isVerifiedTeacher()
+                    && verifiedEmail()
                     && request.resource.data.teacherId == request.auth.uid
                     && request.resource.data.createdAt == request.time
                     && validListing(request.resource.data)
@@ -782,6 +862,9 @@ service cloud.firestore {
         allow create: if request.auth != null
                       && request.auth.uid == studentId
                       && isStudent()
+                      && verifiedEmail()
+                      && request.resource.data.keys().hasOnly(['studentId', 'studentName', 'studentPhotoUrl', 'message',
+                           'status', 'createdAt'])
                       && parentListing().active == true
                       && request.resource.data.studentId == studentId
                       && request.resource.data.status == 'pending'
@@ -789,7 +872,7 @@ service cloud.firestore {
                       && requiredString(request.resource.data, 'message', 1, 500)
                       && optionalString(request.resource.data, 'studentName', 100)
                       && nameOk(request.resource.data, 'studentName')
-                      && optionalString(request.resource.data, 'studentPhotoUrl', maxPhoto());
+                      && photoOk(request.resource.data, 'studentPhotoUrl');
         allow update: if request.auth != null
                       && parentListing().teacherId == request.auth.uid
                       && isVerifiedTeacher()
@@ -844,7 +927,7 @@ service cloud.firestore {
           && d.teacherId == request.auth.uid
           && requiredString(d, 'teacherName', 0, 100)
           && nameOk(d, 'teacherName')
-          && requiredString(d, 'teacherPhotoUrl', 0, maxPhoto())
+          && requiredString(d, 'teacherPhotoUrl', 0, maxPhoto()) && photoOk(d, 'teacherPhotoUrl')
           && requiredString(d, 'subject', 1, 60)
           && d.fee is int && d.fee >= 0 && d.fee <= 100000
           && d.lessonMode in ['online', 'face_to_face']
@@ -860,7 +943,7 @@ service cloud.firestore {
           && validLessonCommon(d)
           && d.studentId is string && d.studentId.size() > 0 && d.studentId != request.auth.uid
           && requiredString(d, 'studentName', 0, 100)
-          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto())
+          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto()) && photoOk(d, 'studentPhotoUrl')
           && d.status == 'invited';
       }
       // Uygulama dışı öğrenciyle ders: öğretmenin kendi takibi. Öğrenci hesabı yok (studentId boş),
@@ -969,7 +1052,7 @@ service cloud.firestore {
                   && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
       allow create: if validRoom(roomId)
                     && hasProfile()
-                    && !isUnverifiedTeacher()
+                    && canPost()
                     && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'createdAt'])
                     && request.resource.data.from == request.auth.uid
                     && request.resource.data.to == otherInRoom(roomId)
@@ -995,12 +1078,16 @@ service cloud.firestore {
     match /reports/{reportId} {
       allow create: if request.auth != null
                     && request.resource.data.reporterId == request.auth.uid
+                    && request.resource.data.keys().hasOnly(['id', 'targetId', 'questionId', 'reporterId', 'type',
+                         'reason', 'note', 'createdAt'])
                     && request.resource.data.type in ['USER', 'QUESTION', 'SOLUTION']
                     && requiredString(request.resource.data, 'targetId', 1, 128)
                     && requiredString(request.resource.data, 'reason', 1, 200)
                     && optionalString(request.resource.data, 'note', 1000)
                     && optionalString(request.resource.data, 'questionId', 128);
-      allow read, update, delete: if false; // Sadece Firebase Console'dan yönetici görür
+      // Yönetici şikayetleri okuyabilir ve sonuçlananları silebilir; kimse değiştiremez
+      allow read, delete: if isAdmin();
+      allow update: if false;
     }
   }
 }
