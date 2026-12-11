@@ -278,7 +278,7 @@ private fun OwnerOffersSection(
     if (busy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = PrimaryPurple)
     offers.forEach { offer ->
         Card(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
         ) {
             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -332,7 +332,7 @@ private fun TeacherOfferSection(
     // Teklifim kabul edildiyse
     if (request.acceptedTeacherId == viewerId) {
         Card(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.1f))
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -215,7 +215,7 @@ fun EditProfileScreen(
                         } else {
                             Text("🎓 TYT / AYT", fontWeight = FontWeight.Bold, color = PrimaryPurple)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("(LGS'ye geri dönüş yapılamaz)", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("(LGS'ye geri dönüş yapılamaz)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -340,7 +340,7 @@ fun EditProfileScreen(
             if (allEarnedBadges.isNotEmpty()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {

@@ -177,7 +177,7 @@ private fun VerificationCard(user: User, hasDocument: Boolean?, onEditTeacherInf
                     Button(
                         onClick = onEditTeacherInfo,
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(12.dp)
                     ) { Text("Belge yükle") }
                 }
             }
@@ -203,7 +203,7 @@ private fun InfoLine(label: String, value: String) {
 private fun PanelActionRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
     Card(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.08f)),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -267,7 +267,7 @@ private fun PanelSummaryCard(user: User, onOpenCalendar: () -> Unit, onOpenEarni
 @Composable
 private fun SummaryTile(label: String, value: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f)),
         modifier = modifier.clickable(onClick = onClick)
     ) {

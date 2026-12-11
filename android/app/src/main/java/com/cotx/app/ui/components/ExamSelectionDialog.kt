@@ -124,7 +124,7 @@ private fun ExamOptionCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(16.dp),
         color = badgeColor.copy(alpha = 0.08f),
         border = BorderStroke(1.5.dp, borderColor)
     ) {

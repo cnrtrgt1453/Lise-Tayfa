@@ -100,7 +100,7 @@ fun ReportDialog(
             Button(
                 onClick = { onConfirmReport(selectedReason, noteText) },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(12.dp)
             ) {
                 Text("Bildir", fontWeight = FontWeight.Bold)
             }

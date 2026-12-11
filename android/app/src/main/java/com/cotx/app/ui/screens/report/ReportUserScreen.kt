@@ -70,7 +70,7 @@ fun ReportUserScreen(
                     Text(
                         text = "Kullanıcıyı Bildir",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp
+                        fontSize = 20.sp
                     )
                 },
                 navigationIcon = {
@@ -133,7 +133,7 @@ fun ReportUserScreen(
                         Text(
                             text = displayedName.ifEmpty { "Kullanıcı" },
                             fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp,
+                            fontSize = 16.sp,
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
@@ -218,7 +218,7 @@ fun ReportUserScreen(
                         )
                     },
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     minLines = 3,
                     maxLines = 5,
                     colors = OutlinedTextFieldDefaults.colors(
@@ -295,7 +295,7 @@ fun ReportUserScreen(
                     }
                 },
                 enabled = !isSubmitting,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,
                     disabledContainerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.5f)

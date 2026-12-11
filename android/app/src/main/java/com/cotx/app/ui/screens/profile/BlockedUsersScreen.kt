@@ -288,7 +288,7 @@ fun BlockedUsersScreen(
                                                     }
                                                 }
                                             },
-                                            shape = RoundedCornerShape(10.dp),
+                                            shape = RoundedCornerShape(12.dp),
                                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
                                             colors = ButtonDefaults.outlinedButtonColors(
                                                 contentColor = MaterialTheme.colorScheme.error

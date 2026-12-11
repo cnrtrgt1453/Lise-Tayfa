@@ -107,7 +107,7 @@ fun FeedScreen(
                             contentDescription = "cotx Academy Logo",
                             modifier = Modifier
                                 .size(38.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(12.dp))
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -503,7 +503,7 @@ fun QuestionCard(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = question.authorName.ifEmpty { "Öğrenci" },
-                                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                                style = MaterialTheme.typography.titleSmall,
                                 maxLines = 1,
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -705,7 +705,7 @@ fun QuestionCard(
                         text = "$displayLikeCount",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
+                            .clip(RoundedCornerShape(8.dp))
                             .clickable(enabled = onLikesListClick != null) {
                                 onLikesListClick?.invoke()
                             }

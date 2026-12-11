@@ -634,7 +634,7 @@ fun SolutionItem(
                                 text = "↳ @${solution.replyToAuthorName} yanıtlandı",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     color = PrimaryPurple,
-                                    fontSize = 11.sp,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             )

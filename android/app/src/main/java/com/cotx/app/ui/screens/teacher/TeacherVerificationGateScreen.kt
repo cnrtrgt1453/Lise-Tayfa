@@ -180,7 +180,7 @@ fun TeacherVerificationGateScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 280.dp)
-                            .clip(RoundedCornerShape(14.dp)),
+                            .clip(RoundedCornerShape(16.dp)),
                         contentScale = ContentScale.Fit
                     )
                     Spacer(Modifier.height(12.dp))

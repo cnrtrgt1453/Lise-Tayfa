@@ -217,7 +217,7 @@ fun LoginScreen(
 
                     Text(
                         text = "🔒 Google hesabın ile saniyeler içinde güvenli giriş yapabilirsin.",
-                        fontSize = 11.sp,
+                        fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
                         textAlign = TextAlign.Center
                     )

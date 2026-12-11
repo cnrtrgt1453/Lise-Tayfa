@@ -326,7 +326,7 @@ fun TeacherProfileFormScreen(
                     .clickable(enabled = !isSaving) {
                         documentPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                     },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = PrimaryPurple.copy(alpha = 0.06f),
                 border = BorderStroke(1.dp, PrimaryPurple.copy(alpha = 0.5f))
             ) {
@@ -338,7 +338,7 @@ fun TeacherProfileFormScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 220.dp)
-                            .clip(RoundedCornerShape(14.dp)),
+                            .clip(RoundedCornerShape(16.dp)),
                         contentScale = ContentScale.Fit
                     )
                 } else {
