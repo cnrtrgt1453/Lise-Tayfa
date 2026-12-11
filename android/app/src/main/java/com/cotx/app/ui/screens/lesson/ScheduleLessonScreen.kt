@@ -70,7 +70,16 @@ fun ScheduleLessonScreen(
     var studentId by remember { mutableStateOf(presetStudentId.orEmpty()) }
     val subjectOptions = remember(teacher) { teacher.teacherSubjects.ifEmpty { ExamSubjectHelper.ALL_SUBJECTS } }
     var subject by remember { mutableStateOf(subjectOptions.firstOrNull().orEmpty()) }
-    var startAt by remember { mutableStateOf<Date?>(null) }
+    // Yeni derste varsayılan yarın 18:00 (Bugün/Yarın/Tarih seç ve saatle değiştirilir); zaman değiştirmede dersin kendi zamanı yüklenir
+    var startAt by remember {
+        mutableStateOf<Date?>(
+            if (isReschedule) null
+            else Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 18); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.time
+        )
+    }
     var duration by remember { mutableIntStateOf(60) }
     var feeText by remember { mutableStateOf("") }
     var mode by remember { mutableStateOf(LessonConstants.MODE_ONLINE) }
@@ -107,30 +116,46 @@ fun ScheduleLessonScreen(
         isLoading = false
     }
 
-    fun pickDateTime() {
-        val cal = Calendar.getInstance()
-        val current = startAt
-        if (current != null) {
-            cal.time = current
-        } else {
-            // Varsayılan: yarın 18:00
-            cal.add(Calendar.DAY_OF_MONTH, 1)
-            cal.set(Calendar.HOUR_OF_DAY, 18)
-            cal.set(Calendar.MINUTE, 0)
+    // Tarih ve saat ayrı seçilir; gün için Bugün / Yarın kısayolları var. Saat seçilmemişse 18:00.
+    fun withDay(base: Calendar): Date {
+        val time = Calendar.getInstance().apply { time = startAt ?: Date() }
+        if (startAt == null) { time.set(Calendar.HOUR_OF_DAY, 18); time.set(Calendar.MINUTE, 0) }
+        base.set(Calendar.HOUR_OF_DAY, time.get(Calendar.HOUR_OF_DAY))
+        base.set(Calendar.MINUTE, time.get(Calendar.MINUTE))
+        base.set(Calendar.SECOND, 0)
+        base.set(Calendar.MILLISECOND, 0)
+        return base.time
+    }
+
+    fun setDayOffset(days: Int) {
+        startAt = withDay(Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, days) })
+    }
+
+    fun pickDate() {
+        val cal = Calendar.getInstance().apply {
+            time = startAt ?: Date()
+            if (startAt == null) add(Calendar.DAY_OF_MONTH, 2)
         }
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
         DatePickerDialog(context, { _, y, m, d ->
-            cal.set(y, m, d)
-            TimePickerDialog(context, { _, h, min ->
-                cal.set(Calendar.HOUR_OF_DAY, h)
-                cal.set(Calendar.MINUTE, min)
-                startAt = cal.time
-            }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
+            startAt = withDay(Calendar.getInstance().apply { set(y, m, d) })
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).apply {
             datePicker.minDate = System.currentTimeMillis() - LessonConstants.MAX_DAYS_BACK * ScheduleRepository.DAY_MS
             datePicker.maxDate = System.currentTimeMillis() + (LessonConstants.MAX_DAYS_AHEAD - 1) * ScheduleRepository.DAY_MS
         }.show()
+    }
+
+    fun pickTime() {
+        val cal = Calendar.getInstance().apply {
+            time = startAt ?: Date()
+            if (startAt == null) { add(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 18); set(Calendar.MINUTE, 0) }
+        }
+        TimePickerDialog(context, { _, h, min ->
+            cal.set(Calendar.HOUR_OF_DAY, h)
+            cal.set(Calendar.MINUTE, min)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            startAt = cal.time
+        }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), true).show()
     }
 
     val selectedExternal = if (ExternalStudent.isKey(studentId)) {
@@ -209,6 +234,61 @@ fun ScheduleLessonScreen(
                     IconButton(onClick = onNavigateBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Geri") }
                 }
             )
+        },
+        bottomBar = {
+            if (!isLoading && loadError == null) {
+                val needStudent = !isReschedule && studentId.isEmpty()
+                val studentName = selectedExternal?.name ?: students.firstOrNull { it.uid == studentId }?.displayName
+                val summary = startAt?.let { s ->
+                    val tr = Locale("tr", "TR")
+                    listOfNotNull(
+                        SimpleDateFormat("d MMMM EEEE HH:mm", tr).format(s),
+                        "$duration dk",
+                        if (!isReschedule && repeatWeeks > 1) "$repeatWeeks ders" else null,
+                        studentName
+                    ).joinToString(" · ")
+                }
+                Surface(color = MaterialTheme.colorScheme.surface, shadowElevation = 8.dp) {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .imePadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (summary != null) {
+                            Text(
+                                summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth(),
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            )
+                        }
+                        Button(
+                            onClick = { submit() },
+                            enabled = !isSaving && !needStudent,
+                            colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth().height(52.dp)
+                        ) {
+                            if (isSaving) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            else Text(
+                                when {
+                                    needStudent -> "Önce öğrenci seç"
+                                    isReschedule && existing?.external == true -> "Yeni Zamanı Kaydet"
+                                    isReschedule -> "Yeni Zamanı Gönder"
+                                    selectedExternal != null && repeatWeeks > 1 -> "Dersleri Programa Ekle"
+                                    selectedExternal != null -> "Dersi Programa Ekle"
+                                    else -> "Davet Gönder"
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
         }
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
@@ -219,34 +299,24 @@ fun ScheduleLessonScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 12.dp),
+                        .padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (isReschedule) {
                         existing?.let { lesson ->
-                            Text(
-                                if (lesson.external) "${lesson.studentName} · ${lesson.subject}\nUygulama dışı öğrenci: yeni zaman doğrudan kaydedilir."
-                                else "${lesson.studentName} · ${lesson.subject}\nYeni zaman öğrencinin onayına gider; onaylayana kadar ders \"bekliyor\" görünür.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                            FormSection("Ders") {
+                                Text("${lesson.studentName} · ${lesson.subject}", style = MaterialTheme.typography.titleSmall)
+                                HintText(
+                                    if (lesson.external) "Uygulama dışı öğrenci: yeni zaman doğrudan kaydedilir."
+                                    else "Yeni zaman öğrencinin onayına gider; onaylayana kadar ders \"bekliyor\" görünür."
+                                )
+                            }
                         }
                     } else {
-                        Text(
-                            when {
-                                selectedExternal != null -> "Uygulama dışı öğrenci: ders onay beklemeden doğrudan programına eklenir, kimseye bildirim gitmez."
-                                students.isEmpty() && externals.isEmpty() -> "Uygulamadaki öğrencilerin bir teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür. Uygulama dışındaki öğrencilerini de ekleyip derslerini buradan takip edebilirsin."
-                                else -> "Davet öğrencinin onayına gider. Kabul ettiğinde ders ikinizin programına eklenir."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                        FormLabel("Öğrenci")
-                        Column(
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        FormSection("1 · Öğrenci") {
+                            if (students.isEmpty() && externals.isEmpty()) {
+                                HintText("Uygulamadaki öğrencilerin bir teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür. Uygulama dışındaki öğrencilerini de ekleyebilirsin.")
+                            }
                             students.forEach { s ->
                                 StudentOption(
                                     name = s.displayName,
@@ -266,102 +336,108 @@ fun ScheduleLessonScreen(
                             }
                             OutlinedButton(
                                 onClick = { showAddExternal = true },
+                                shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text("Uygulama dışı öğrenci ekle")
                             }
+                            if (studentId.isNotEmpty()) {
+                                HintText(
+                                    if (selectedExternal != null) "Uygulama dışı öğrenci: ders onay beklemeden programına eklenir, bildirim gitmez."
+                                    else "Davet öğrencinin onayına gider. Kabul ettiğinde ders ikinizin programına eklenir."
+                                )
+                            }
                         }
-                        FormLabel("Ders")
-                        SingleChipRow(options = subjectOptions, selected = subject) { subject = it }
-                    }
-
-                    FormLabel("Tarih ve saat")
-                    OutlinedButton(
-                        onClick = { pickDateTime() },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    ) {
-                        Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(startAt?.let { ScheduleRepository.formatDateTime(it) } ?: "Tarih ve saat seç")
-                    }
-
-                    FormLabel("Süre")
-                    SingleChipRow(
-                        options = LessonConstants.DURATIONS.map { it.toString() },
-                        selected = duration.toString(),
-                        label = { "$it dk" }
-                    ) { duration = it.toInt() }
-
-                    if (!isReschedule) {
-                        OutlinedTextField(
-                            value = feeText,
-                            onValueChange = { v -> feeText = v.filter { it.isDigit() }.take(6) },
-                            label = { Text("Bu dersin ücreti (₺)") },
-                            supportingText = { Text("Aylık kazancın, yapıldı işaretlediğin derslerin ücretlerinden hesaplanır.") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        )
-
-                        FormLabel("Ders şekli")
-                        SingleChipRow(
-                            options = listOf(LessonConstants.MODE_ONLINE, LessonConstants.MODE_FACE_TO_FACE),
-                            selected = mode,
-                            label = { LessonConstants.modeLabel(it) }
-                        ) { mode = it }
-
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { note = it.take(500) },
-                            label = { Text("Not (isteğe bağlı)") },
-                            placeholder = { Text("Örn. görüşme bağlantısı ya da buluşma yeri") },
-                            supportingText = { Text("Tam ev adresi paylaşma; buluşma yerini mesajla netleştirin.") },
-                            minLines = 2,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                        )
-
-                        FormLabel("Tekrar")
-                        SingleChipRow(
-                            options = LessonConstants.REPEAT_WEEKS.map { it.toString() },
-                            selected = repeatWeeks.toString(),
-                            label = { if (it == "1") "Tek ders" else "$it hafta, her hafta" }
-                        ) { repeatWeeks = it.toInt() }
-                        if (repeatWeeks > 1 && startAt != null) {
-                            val day = SimpleDateFormat("EEEE HH:mm", Locale("tr", "TR")).format(startAt!!)
-                            Text(
-                                if (selectedExternal != null) "$repeatWeeks hafta boyunca her $day için ayrı ders eklenir."
-                                else "$repeatWeeks hafta boyunca her $day için ayrı davet oluşur.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp)
-                            )
+                        FormSection("2 · Ders") {
+                            SingleChipRow(options = subjectOptions, selected = subject, edgePadding = 0.dp) { subject = it }
                         }
                     }
 
-                    Button(
-                        onClick = { submit() },
-                        enabled = !isSaving,
-                        colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp)
-                    ) {
-                        if (isSaving) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                        else {
+                    FormSection(if (isReschedule) "Yeni zaman" else "3 · Ne zaman") {
+                        val dayOffset = startAt?.let { s ->
+                            val c = Calendar.getInstance().apply { time = s }
+                            val t = Calendar.getInstance()
+                            when {
+                                c.get(Calendar.YEAR) == t.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR) -> 0
+                                else -> { t.add(Calendar.DAY_OF_MONTH, 1); if (c.get(Calendar.YEAR) == t.get(Calendar.YEAR) && c.get(Calendar.DAY_OF_YEAR) == t.get(Calendar.DAY_OF_YEAR)) 1 else -1 }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ChoiceButton("Bugün", dayOffset == 0, Modifier.weight(1f)) { setDayOffset(0) }
+                            ChoiceButton("Yarın", dayOffset == 1, Modifier.weight(1f)) { setDayOffset(1) }
+                            ChoiceButton(
+                                if (dayOffset == -1 && startAt != null) SimpleDateFormat("d MMM EEE", Locale("tr", "TR")).format(startAt!!) else "Tarih seç",
+                                dayOffset == -1,
+                                Modifier.weight(1.3f)
+                            ) { pickDate() }
+                        }
+                        OutlinedButton(
+                            onClick = { pickTime() },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
                             Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                when {
-                                    isReschedule && existing?.external == true -> "Yeni Zamanı Kaydet"
-                                    isReschedule -> "Yeni Zamanı Gönder"
-                                    selectedExternal != null -> "Dersi Programa Ekle"
-                                    else -> "Davet Gönder"
-                                },
-                                fontWeight = FontWeight.Bold
+                                startAt?.let { "Saat " + SimpleDateFormat("HH:mm", Locale("tr", "TR")).format(it) } ?: "Saat seç",
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        SubLabel("Süre")
+                        SingleChipRow(
+                            options = LessonConstants.DURATIONS.map { it.toString() },
+                            selected = duration.toString(),
+                            label = { "$it dk" },
+                            edgePadding = 0.dp
+                        ) { duration = it.toInt() }
+                        if (!isReschedule) {
+                            SubLabel("Tekrar")
+                            SingleChipRow(
+                                options = LessonConstants.REPEAT_WEEKS.map { it.toString() },
+                                selected = repeatWeeks.toString(),
+                                label = { if (it == "1") "Tek ders" else "$it hafta" },
+                                edgePadding = 0.dp
+                            ) { repeatWeeks = it.toInt() }
+                            if (repeatWeeks > 1 && startAt != null) {
+                                val day = SimpleDateFormat("EEEE HH:mm", Locale("tr", "TR")).format(startAt!!)
+                                HintText(
+                                    if (selectedExternal != null) "$repeatWeeks hafta boyunca her $day için ayrı ders eklenir."
+                                    else "$repeatWeeks hafta boyunca her $day için ayrı davet oluşur."
+                                )
+                            }
+                        }
+                    }
+
+                    if (!isReschedule) {
+                        FormSection("4 · Ücret ve şekil") {
+                            OutlinedTextField(
+                                value = feeText,
+                                onValueChange = { v -> feeText = v.filter { it.isDigit() }.take(6) },
+                                label = { Text("Bu dersin ücreti (₺)") },
+                                supportingText = { Text("Aylık kazancın, yapıldı işaretlediğin derslerden hesaplanır.") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(LessonConstants.MODE_ONLINE, LessonConstants.MODE_FACE_TO_FACE).forEach { m ->
+                                    ChoiceButton(LessonConstants.modeLabel(m), mode == m, Modifier.weight(1f)) { mode = m }
+                                }
+                            }
+                            OutlinedTextField(
+                                value = note,
+                                onValueChange = { note = it.take(500) },
+                                label = { Text("Not (isteğe bağlı)") },
+                                placeholder = { Text("Örn. görüşme bağlantısı ya da buluşma yeri") },
+                                supportingText = { Text("Tam ev adresi paylaşma; buluşma yerini mesajla netleştirin.") },
+                                minLines = 2,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(8.dp))
                 }
             }
         }
@@ -448,6 +524,58 @@ fun AddExternalStudentDialog(
         },
         dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Vazgeç") } }
     )
+}
+
+/** Formun numaralı bölüm kartı */
+@Composable
+private fun FormSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = com.cotx.app.ui.theme.appCardColors(),
+        border = com.cotx.app.ui.theme.appCardBorder(),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                title.uppercase(Locale("tr", "TR")),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SubLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+@Composable
+private fun HintText(text: String) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Eşit genişlikli seçim butonu: seçiliyse dolu mor, değilse kenarlı */
+@Composable
+private fun ChoiceButton(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    if (selected) {
+        Button(
+            onClick = onClick,
+            colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = modifier.height(44.dp)
+        ) { Text(label, fontWeight = FontWeight.Bold, maxLines = 1) }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = modifier.height(44.dp)
+        ) { Text(label, color = MaterialTheme.colorScheme.onSurface, maxLines = 1) }
+    }
 }
 
 @Composable

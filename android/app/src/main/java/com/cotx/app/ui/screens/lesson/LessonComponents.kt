@@ -168,6 +168,7 @@ fun SingleChipRow(
     options: List<String>,
     selected: String,
     label: (String) -> String = { it },
+    edgePadding: androidx.compose.ui.unit.Dp = 16.dp,
     onSelect: (String) -> Unit
 ) {
     Row(
@@ -175,7 +176,7 @@ fun SingleChipRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = edgePadding)
     ) {
         options.forEach { option ->
             FilterChip(
