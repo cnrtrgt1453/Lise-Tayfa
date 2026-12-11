@@ -21,6 +21,10 @@ import androidx.compose.ui.unit.sp
 import com.cotx.app.data.model.ChatMessage
 import com.cotx.app.data.repository.AuthRepository
 import com.cotx.app.data.repository.ChatRepository
+import com.cotx.app.data.repository.DmLockedException
+import com.cotx.app.data.repository.DmStatus
+import com.cotx.app.data.repository.MessageRequestInfo
+import com.cotx.app.data.repository.dmStatus
 import com.cotx.app.domain.model.UserSummary
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.google.firebase.firestore.ListenerRegistration
@@ -58,6 +62,11 @@ fun DirectMessageScreen(
 
     val isChatBlocked = isBlockedByMe || hasBlockedMe
 
+    // Mesaj isteği: öğretmen olmayan iki kişi arasında, alıcı beni takip etmiyorsa ilk mesaj istek olur
+    var openByRelation by remember { mutableStateOf(true) }
+    var messageRequest by remember { mutableStateOf<MessageRequestInfo?>(null) }
+    val requestStatus = dmStatus(currentUser.id, openByRelation, messageRequest)
+
     val roomId = remember(currentUser.id, receiverId) {
         chatRepository.getRoomId(currentUser.id, receiverId)
     }
@@ -76,6 +85,15 @@ fun DirectMessageScreen(
         if (currentUser.id.isNotEmpty() && roomId.isNotEmpty()) {
             chatRepository.markConversationAsRead(currentUser.id, roomId)
         }
+    }
+
+    LaunchedEffect(receiverId) {
+        openByRelation = runCatching { chatRepository.isOpenByRelation(currentUser.id, receiverId) }.getOrDefault(true)
+    }
+
+    DisposableEffect(roomId) {
+        val requestListener = chatRepository.listenRequest(roomId) { messageRequest = it }
+        onDispose { requestListener.remove() }
     }
 
     DisposableEffect(roomId) {
@@ -222,8 +240,77 @@ fun DirectMessageScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                } else if (requestStatus == DmStatus.PENDING_SENT || requestStatus == DmStatus.DECLINED_SENT) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(imageVector = Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = if (requestStatus == DmStatus.PENDING_SENT) {
+                                "Mesaj isteğin gönderildi. ${receiverName.ifEmpty { "Karşı taraf" }} kabul edene kadar yeni mesaj gönderemezsin."
+                            } else {
+                                "${receiverName.ifEmpty { "Karşı taraf" }} mesaj isteğini kabul etmedi."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                } else if (requestStatus == DmStatus.PENDING_RECEIVED || requestStatus == DmStatus.DECLINED_RECEIVED) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        Text(
+                            text = if (requestStatus == DmStatus.PENDING_RECEIVED) {
+                                "${receiverName.ifEmpty { "Bu kişi" }} sana mesaj göndermek istiyor. Kabul edersen birbirinize yazabilirsiniz."
+                            } else {
+                                "Bu mesaj isteğini reddettin. ${receiverName.ifEmpty { "Bu kişi" }} sana yeni mesaj gönderemez."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (requestStatus == DmStatus.PENDING_RECEIVED) {
+                                OutlinedButton(
+                                    onClick = {
+                                        coroutineScope.launch {
+                                            chatRepository.respondToRequest(roomId, accept = false).onFailure {
+                                                android.widget.Toast.makeText(context, "İşlem yapılamadı. Tekrar dene.", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("Reddet") }
+                            }
+                            Button(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        chatRepository.respondToRequest(roomId, accept = true).onFailure {
+                                            android.widget.Toast.makeText(context, "İşlem yapılamadı. Tekrar dene.", android.widget.Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Kabul et") }
+                        }
+                    }
                 } else {
                     Column(modifier = Modifier.fillMaxWidth()) {
+                        if (requestStatus == DmStatus.NEED_REQUEST) {
+                            Text(
+                                text = "İlk mesajın mesaj isteği olarak gidecek; kabul edilene kadar yenisini gönderemezsin.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp)
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -258,9 +345,10 @@ fun DirectMessageScreen(
                                                 receiverName = receiverName,
                                                 receiverPhotoUrl = receiverPhotoUrl,
                                                 text = txt
-                                            ).onFailure {
+                                            ).onFailure { e ->
                                                 if (messageText.isEmpty()) messageText = txt
-                                                android.widget.Toast.makeText(context, "Mesaj gönderilemedi. Tekrar dene.", android.widget.Toast.LENGTH_LONG).show()
+                                                val reason = if (e is DmLockedException) e.message else "Mesaj gönderilemedi. Tekrar dene."
+                                                android.widget.Toast.makeText(context, reason, android.widget.Toast.LENGTH_LONG).show()
                                             }
                                         }
                                     }
@@ -380,7 +468,8 @@ fun MessageBubble(
             color = if (isMine) PrimaryPurple else MaterialTheme.colorScheme.surfaceVariant,
             modifier = Modifier
                 .widthIn(max = 280.dp)
-                .clickable { showMenu = true }
+                // Yalnızca kendi mesajı silinebilir (firestore.rules)
+                .clickable(enabled = isMine) { showMenu = true }
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)

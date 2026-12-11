@@ -74,6 +74,20 @@ service cloud.firestore {
         || exists(/databases/$(database)/documents/lesson_contacts/$(roomId)));
     }
 
+    // Mesaj isteği: öğretmen olmayan iki kişi arasında, alıcı göndereni takip etmiyorsa
+    // ilk mesaj bir istek olarak gider (message_requests/{roomId}). Alıcı kabul edene kadar
+    // gönderen yeni mesaj yazamaz. Öğretmen içeren odalar teacherContactOk ile yönetilir.
+    function dmAllowed(roomId) {
+      let other = otherInRoom(roomId);
+      let rq = /databases/$(database)/documents/message_requests/$(roomId);
+      return roleOf(request.auth.uid) == 'teacher'
+        || roleOf(other) == 'teacher'
+        || request.auth.uid in get(/databases/$(database)/documents/users/$(other)).data.get('following', [])
+        || (existsAfter(rq) && getAfter(rq).data.status == 'accepted')
+        // İlk mesaj: istek bu batch'te oluşturuluyor
+        || (!exists(rq) && existsAfter(rq) && getAfter(rq).data.from == request.auth.uid);
+    }
+
     // ORTAK: Profil fotoğrafı alanlarının üst sınırı.
     // Storage'a yüklenemeyen fotoğraflar "data:image/jpeg;base64,..." olarak saklanır (ör. Storage'ı
     // olmayan test projesi); bu metin 2000 karakteri aştığı için sınır yüksek tutulur.
@@ -93,6 +107,37 @@ service cloud.firestore {
         && data[field] is string
         && data[field].size() >= min
         && data[field].size() <= max;
+    }
+
+    // ORTAK: Ad taklidi engeli
+    // Yazı/mesaj/bildirimdeki ad alanı, yazanın profilindeki görünen adla aynı olmalı.
+    // getAfter: profil aynı batch'te güncelleniyorsa yeni ad geçerlidir.
+    function myName() {
+      return getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('displayName', '');
+    }
+    function nameOk(d, field) {
+      return !d.keys().hasAny([field])
+        || d[field] == myName()
+        || (myName() == '' && d[field] in ['', 'Bir öğrenci', 'Öğrenci']);
+    }
+    // Güncellemede: ad alanı değişmediyse serbest, değiştiyse profildeki adla aynı olmalı
+    function nameUnchangedOrOk(field) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny([field])
+        || nameOk(request.resource.data, field);
+    }
+
+    // ORTAK: Engelleme. uid kullanıcısı isteği yapanı engellediyse true
+    function blockedBy(uid) {
+      return request.auth.uid in get(/databases/$(database)/documents/users/$(uid)).data.get('blockedUsers', []);
+    }
+
+    // ORTAK: İstemcinin yazdığı zaman damgası makul olmalı (±1 gün cihaz saati toleransı)
+    function recentTimestamp(d, field) {
+      return !d.keys().hasAny([field])
+        || d[field] == null
+        || (d[field] is timestamp
+            && d[field] > request.time - duration.value(1, 'd')
+            && d[field] < request.time + duration.value(1, 'd'));
     }
 
     // ORTAK: Beğeni (likedBy / likeCount) kontrolü
@@ -127,6 +172,7 @@ service cloud.firestore {
                     && request.resource.data.get('commentCount', 0) == 0
                     && !request.resource.data.keys().hasAny(['lastSolutionId'])
                     && validQuestionContent(request.resource.data)
+                    && nameOk(request.resource.data, 'authorName')
                     // Süre en fazla 3 gün (+1 gün cihaz saati toleransı); otomatik silinmeyi atlatmayı engeller
                     && request.resource.data.expiresAt is timestamp
                     && request.resource.data.expiresAt <= request.time + duration.value(4, 'd');
@@ -170,7 +216,8 @@ service cloud.firestore {
         (resource.data.authorId == request.auth.uid
           && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'commentCount', 'lastSolutionId',
                                         'createdAt', 'expiresAt'])
-          && validQuestionContent(request.resource.data)) ||
+          && validQuestionContent(request.resource.data)
+          && nameUnchangedOrOk('authorName')) ||
         isValidLikeToggle() ||
         commentCountIncrement()
       );
@@ -184,7 +231,8 @@ service cloud.firestore {
                       && request.resource.data.get('likeCount', 0) == 0
                       && request.resource.data.get('likedBy', []).size() == 0
                       && request.resource.data.get('questionId', questionId) == questionId
-                      && validSolutionContent(request.resource.data);
+                      && validSolutionContent(request.resource.data)
+                      && nameOk(request.resource.data, 'authorName');
 
         function validSolutionContent(d) {
           return optionalString(d, 'contentText', 5000)
@@ -201,7 +249,8 @@ service cloud.firestore {
         allow update: if request.auth != null && (
           (resource.data.authorId == request.auth.uid
             && !likeChangedKeys().hasAny(['authorId', 'likeCount', 'likedBy', 'questionId', 'createdAt'])
-            && validSolutionContent(request.resource.data)) ||
+            && validSolutionContent(request.resource.data)
+            && nameUnchangedOrOk('authorName')) ||
           isValidLikeToggle()
         );
       }
@@ -235,6 +284,14 @@ service cloud.firestore {
           || (resource.data.get('role', '') == ''
               && request.resource.data.role in ['student', 'teacher']
               && lockedRoleOk(userId, request.resource.data.role));
+      }
+
+      // Görünen ad: 1-100 karakter ve "cotx" içeremez (ekip/yönetim taklidi engeli)
+      function validDisplayName(d) {
+        return !d.keys().hasAny(['displayName'])
+          || (d.displayName is string
+              && d.displayName.size() <= 100
+              && !d.displayName.lower().matches('.*cotx.*'));
       }
 
       // Öğretmen profil alanlarının boyut sınırları
@@ -310,7 +367,8 @@ service cloud.firestore {
           && (d.get('role', '') == '' || lockedRoleOk(userId, d.get('role', '')))
           && d.get('teacherVerified', false) == false
           && d.get('teacherVerifiedAt', null) == null
-          && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId']);
+          && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId'])
+          && validDisplayName(d);
       }
 
       // Normal profil düzenleme: korunan alanlara dokunmaz
@@ -320,7 +378,8 @@ service cloud.firestore {
                  .difference(['followers'].toSet()).size() == 0
           && ownFollowersOnlyShrink()
           && validRoleChange()
-          && validTeacherFields(request.resource.data);
+          && validTeacherFields(request.resource.data)
+          && (!changedKeys().hasAny(['displayName']) || validDisplayName(request.resource.data));
       }
 
       // Soru paylaşınca sayaç +1: aynı batch'te yeni bir soru oluşturulmuş olmalı
@@ -412,32 +471,128 @@ service cloud.firestore {
             && userId in roomId.split('_')
             && !isUnverifiedTeacher()
             && teacherContactOk(roomId)
+            && dmAllowed(roomId)
+            && !blockedBy(userId)
+            && request.resource.data.keys().hasOnly(['chatRoomId', 'otherUserId', 'otherUserName',
+                 'otherUserPhotoUrl', 'lastMessage', 'isRead', 'read', 'lastMessageTime'])
             && request.resource.data.otherUserId == request.auth.uid
-            && request.resource.data.chatRoomId == roomId)
+            && request.resource.data.chatRoomId == roomId
+            && nameOk(request.resource.data, 'otherUserName')
+            && optionalString(request.resource.data, 'otherUserPhotoUrl', maxPhoto())
+            && optionalString(request.resource.data, 'lastMessage', 5000))
         );
       }
     }
 
     // 3. BİLDİRİMLER (notifications)
+    // Her bildirim gerçek bir ilişkiye dayanmalı (takip, beğeni, yorum, teklif, başvuru, ders);
+    // böylece bildirimler herkese serbest metin gönderilen bir kanal olarak kullanılamaz.
     match /notifications/{notificationId} {
+      function nd() { return request.resource.data; }
+      function me() { return request.auth.uid; }
+      function to() { return request.resource.data.userId; }
+      function tid() { return request.resource.data.get('targetId', ''); }
+      function qid() { return request.resource.data.get('questionId', ''); }
+      function docOf(path) { return get(path).data; }
+      function questionDoc() {
+        return docOf(/databases/$(database)/documents/questions/$(qid()));
+      }
+      function solutionDoc(sid) {
+        return docOf(/databases/$(database)/documents/questions/$(qid())/solutions/$(sid));
+      }
+      function requestDoc() {
+        return docOf(/databases/$(database)/documents/lesson_requests/$(tid()));
+      }
+      function listingDoc() {
+        return docOf(/databases/$(database)/documents/lesson_listings/$(tid()));
+      }
+      function lessonDoc() {
+        return docOf(/databases/$(database)/documents/lessons/$(tid()));
+      }
+
+      function validNotifShape() {
+        return nd().keys().hasOnly(['id', 'userId', 'senderId', 'senderName', 'senderPhotoUrl',
+                                    'questionId', 'targetId', 'type', 'message', 'isRead', 'read', 'createdAt'])
+          && optionalString(nd(), 'id', 128)
+          && optionalString(nd(), 'senderName', 100)
+          && optionalString(nd(), 'senderPhotoUrl', maxPhoto())
+          && optionalString(nd(), 'questionId', 128)
+          && optionalString(nd(), 'targetId', 128)
+          && nd().message is string
+          && nd().message.size() <= 300
+          && nd().get('isRead', false) == false
+          && nd().get('read', false) == false;
+      }
+
+      // Takip: gönderen, alıcının takipçi listesinde
+      function followOk() {
+        return me() in docOf(/databases/$(database)/documents/users/$(to())).get('followers', []);
+      }
+      // Yeni soru: soru gönderenin, alıcı gönderenin takipçisi
+      function newQuestionOk() {
+        return questionDoc().authorId == me()
+          && to() in docOf(/databases/$(database)/documents/users/$(me())).get('followers', []);
+      }
+      // Beğeni: soru (targetId boş) ya da yorum (targetId = yorum) alıcının, gönderen beğenenler arasında
+      function likeOk() {
+        return (tid() == '' && questionDoc().authorId == to() && me() in questionDoc().get('likedBy', []))
+          || (tid() != '' && solutionDoc(tid()).authorId == to() && me() in solutionDoc(tid()).get('likedBy', []));
+      }
+      // Yorum: targetId = gönderenin yeni yorumu; alıcı sorunun ya da yanıtlanan yorumun sahibi
+      function commentOk() {
+        let s = solutionDoc(tid());
+        let replyTo = s.get('replyToSolutionId', '');
+        return tid() != ''
+          && s.authorId == me()
+          && (to() == questionDoc().authorId
+              || (replyTo is string && replyTo != '' && solutionDoc(replyTo).authorId == to()));
+      }
+      function socialOk() {
+        return nameOk(nd(), 'senderName')
+          && ((nd().type == 'FOLLOW' && followOk())
+              || (nd().type == 'NEW_QUESTION' && newQuestionOk())
+              || (nd().type == 'LIKE' && likeOk())
+              || (nd().type == 'COMMENT' && commentOk()));
+      }
+
+      // Özel ders bildirimleri: ilgili talep / teklif / ilan / başvuru / ders iki tarafı bağlamalı
+      function lessonTypeOk() {
+        let t = nd().type;
+        return nameOk(nd(), 'senderName') && tid() != '' && (
+          (t == 'LESSON_OFFER' && isVerifiedTeacher()
+            && requestDoc().studentId == to()
+            && exists(/databases/$(database)/documents/lesson_requests/$(tid())/offers/$(me())))
+          || (t == 'LESSON_OFFER_ACCEPTED' && isStudent()
+            && requestDoc().studentId == me()
+            && requestDoc().get('acceptedTeacherId', '') == to())
+          || (t == 'LISTING_APPLICATION' && isStudent()
+            && listingDoc().teacherId == to()
+            && exists(/databases/$(database)/documents/lesson_listings/$(tid())/applications/$(me())))
+          || (t == 'LISTING_APPLICATION_ACCEPTED' && isVerifiedTeacher()
+            && listingDoc().teacherId == me()
+            && docOf(/databases/$(database)/documents/lesson_listings/$(tid())/applications/$(to())).status == 'accepted')
+          || (t == 'LESSON_INVITE' && isVerifiedTeacher()
+            && lessonDoc().teacherId == me() && lessonDoc().studentId == to())
+          || (t in ['LESSON_ACCEPTED', 'LESSON_DECLINED'] && roleOf(me()) != 'teacher'
+            && lessonDoc().studentId == me() && lessonDoc().teacherId == to())
+          || (t == 'LESSON_CANCELLED'
+            && ((lessonDoc().teacherId == me() && lessonDoc().studentId == to())
+                || (lessonDoc().studentId == me() && lessonDoc().teacherId == to())))
+        );
+      }
+
       // Kullanıcı yalnızca KENDİ adına, başka bir kullanıcıya bildirim oluşturabilir
       allow create: if hasProfile()
-                    && request.resource.data.senderId == request.auth.uid
-                    && request.resource.data.userId is string
-                    && request.resource.data.userId != request.auth.uid
-                    && (request.resource.data.type in ['LIKE', 'COMMENT', 'FOLLOW', 'NEW_QUESTION']
-                        // Öğretmen onay/red bildirimlerini yalnızca yönetici gönderebilir
-                        || (request.resource.data.type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin())
-                        // Özel ders bildirimleri: teklif ve başvuru kabulünü öğretmen, kabul ve başvuruyu öğrenci gönderir
-                        || (request.resource.data.type in ['LESSON_OFFER', 'LISTING_APPLICATION_ACCEPTED'] && isVerifiedTeacher())
-                        || (request.resource.data.type in ['LESSON_OFFER_ACCEPTED', 'LISTING_APPLICATION'] && isStudent())
-                        // Ders programı: daveti öğretmen, yanıtı öğretmen olmayan taraf gönderir; iptali iki taraf da
-                        || (request.resource.data.type == 'LESSON_INVITE' && isVerifiedTeacher())
-                        || (request.resource.data.type in ['LESSON_ACCEPTED', 'LESSON_DECLINED'] && roleOf(request.auth.uid) != 'teacher')
-                        || request.resource.data.type == 'LESSON_CANCELLED')
-                    && request.resource.data.message is string
-                    && request.resource.data.message.size() <= 300
-                    && request.resource.data.get('isRead', false) == false;
+                    && nd().senderId == me()
+                    && nd().userId is string
+                    && nd().userId != me()
+                    && validNotifShape()
+                    && (
+                      // Öğretmen onay/red bildirimlerini yalnızca yönetici gönderir ("cotx Ekibi" adıyla)
+                      (nd().type in ['TEACHER_APPROVED', 'TEACHER_REJECTED'] && isAdmin())
+                      // Diğerleri: alıcı göndereni engellememiş olmalı
+                      || (!blockedBy(to()) && (socialOk() || lessonTypeOk()))
+                    );
       // Sadece bildirimin sahibi okuyabilir ve silebilir
       allow read, delete: if request.auth != null
                           && resource.data.userId == request.auth.uid;
@@ -455,6 +610,7 @@ service cloud.firestore {
                     && request.resource.data.senderId == request.auth.uid
                     && requiredString(request.resource.data, 'text', 1, 2000)
                     && optionalString(request.resource.data, 'senderName', 100)
+                    && nameOk(request.resource.data, 'senderName')
                     && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto());
       allow update, delete: if false;
     }
@@ -470,12 +626,20 @@ service cloud.firestore {
                     && validRoom(roomId)
                     && !isUnverifiedTeacher()
                     && teacherContactOk(roomId)
+                    && dmAllowed(roomId)
+                    && !blockedBy(otherInRoom(roomId))
                     && request.resource.data.senderId == request.auth.uid
                     && requiredString(request.resource.data, 'text', 1, 5000)
                     && optionalString(request.resource.data, 'senderName', 100)
-                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto());
-      // 5 günlük otomatik temizlik iki katılımcı tarafından da yapılabildiği için
-      allow delete: if isParticipant();
+                    && nameOk(request.resource.data, 'senderName')
+                    && optionalString(request.resource.data, 'senderPhotoUrl', maxPhoto())
+                    && recentTimestamp(request.resource.data, 'createdAt');
+      // Kişi kendi mesajını her zaman silebilir. Karşı tarafın mesajı yalnızca 5 günlük otomatik
+      // temizlik için (en az 4 günlük; cihaz saati toleransı) silinebilir: şikayet delili korunur.
+      allow delete: if isParticipant()
+                    && (resource.data.senderId == request.auth.uid
+                        || (resource.data.get('createdAt', null) is timestamp
+                            && resource.data.createdAt < request.time - duration.value(4, 'd')));
       allow update: if false;
     }
 
@@ -522,7 +686,8 @@ service cloud.firestore {
                     && request.resource.data.status == 'open'
                     && request.resource.data.get('acceptedTeacherId', '') == ''
                     && request.resource.data.createdAt == request.time
-                    && validRequest(request.resource.data);
+                    && validRequest(request.resource.data)
+                    && nameOk(request.resource.data, 'studentName');
       allow update: if request.auth != null
                     && resource.data.studentId == request.auth.uid
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedTeacherId'])
@@ -553,14 +718,16 @@ service cloud.firestore {
                       && request.resource.data.teacherId == teacherId
                       && request.resource.data.status == 'pending'
                       && request.resource.data.createdAt == request.time
-                      && validOffer(request.resource.data);
+                      && validOffer(request.resource.data)
+                      && nameOk(request.resource.data, 'teacherName');
         allow update: if request.auth != null && resource.data.status == 'pending' && (
           // Öğretmen: talep açıkken teklifini düzenleyebilir
           (request.auth.uid == teacherId
             && isVerifiedTeacher()
             && parentRequest().status == 'open'
             && offerChangedKeys().hasOnly(['hourlyFee', 'message', 'teacherName', 'teacherPhotoUrl'])
-            && validOffer(request.resource.data)) ||
+            && validOffer(request.resource.data)
+            && nameUnchangedOrOk('teacherName')) ||
           // Talep sahibi: reddeder ya da (talep aynı batch'te bu öğretmenle "matched" olurken) kabul eder
           (parentRequest().studentId == request.auth.uid
             && offerChangedKeys().hasOnly(['status'])
@@ -595,11 +762,13 @@ service cloud.firestore {
       allow create: if isVerifiedTeacher()
                     && request.resource.data.teacherId == request.auth.uid
                     && request.resource.data.createdAt == request.time
-                    && validListing(request.resource.data);
+                    && validListing(request.resource.data)
+                    && nameOk(request.resource.data, 'teacherName');
       allow update: if isVerifiedTeacher()
                     && resource.data.teacherId == request.auth.uid
                     && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['teacherId', 'createdAt'])
-                    && validListing(request.resource.data);
+                    && validListing(request.resource.data)
+                    && nameUnchangedOrOk('teacherName');
       allow delete: if request.auth != null && resource.data.teacherId == request.auth.uid;
 
       // Başvurular: belge kimliği öğrencinin UID'si
@@ -619,6 +788,7 @@ service cloud.firestore {
                       && request.resource.data.createdAt == request.time
                       && requiredString(request.resource.data, 'message', 1, 500)
                       && optionalString(request.resource.data, 'studentName', 100)
+                      && nameOk(request.resource.data, 'studentName')
                       && optionalString(request.resource.data, 'studentPhotoUrl', maxPhoto());
         allow update: if request.auth != null
                       && parentListing().teacherId == request.auth.uid
@@ -673,6 +843,7 @@ service cloud.firestore {
         return d.id == lessonId
           && d.teacherId == request.auth.uid
           && requiredString(d, 'teacherName', 0, 100)
+          && nameOk(d, 'teacherName')
           && requiredString(d, 'teacherPhotoUrl', 0, maxPhoto())
           && requiredString(d, 'subject', 1, 60)
           && d.fee is int && d.fee >= 0 && d.fee <= 100000
@@ -787,6 +958,30 @@ service cloud.firestore {
                     && request.resource.data.role in ['student', 'teacher']
                     && get(/databases/$(database)/documents/users/$(uid)).data.get('role', '') == request.resource.data.role;
       allow update, delete: if false;
+    }
+
+    // 14. MESAJ İSTEKLERİ (message_requests) — belge kimliği sohbet odası kimliği
+    // Gönderen ilk mesajla birlikte "pending" istek açar; yalnızca alıcı kabul ya da reddeder.
+    // Silinemez: reddedilen kişi yeniden istek açarak rahatsız edemez.
+    match /message_requests/{roomId} {
+      allow get: if request.auth != null && request.auth.uid in roomId.split('_');
+      allow list: if request.auth != null
+                  && (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+      allow create: if validRoom(roomId)
+                    && hasProfile()
+                    && !isUnverifiedTeacher()
+                    && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'createdAt'])
+                    && request.resource.data.from == request.auth.uid
+                    && request.resource.data.to == otherInRoom(roomId)
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.createdAt == request.time
+                    && !blockedBy(otherInRoom(roomId));
+      allow update: if request.auth != null
+                    && resource.data.to == request.auth.uid
+                    && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+                    && request.resource.data.status in ['accepted', 'declined']
+                    && request.resource.data.get('updatedAt', request.time) == request.time;
+      allow delete: if false;
     }
 
     // 7. YÖNETİCİLER (admins)

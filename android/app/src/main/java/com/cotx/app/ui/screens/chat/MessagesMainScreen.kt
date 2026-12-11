@@ -56,6 +56,7 @@ fun MessagesMainScreen(
     val selectedTab by viewModel.selectedTab.collectAsState()
     val globalMessages by viewModel.globalMessages.collectAsState()
     val conversations by viewModel.conversations.collectAsState()
+    val incomingRequestRooms by viewModel.incomingRequestRooms.collectAsState()
 
     var messageText by remember { mutableStateOf("") }
     var showEmojiPicker by remember { mutableStateOf(false) }
@@ -328,7 +329,35 @@ fun MessagesMainScreen(
                             contentPadding = PaddingValues(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(conversations) { conv ->
+                            // Mesaj istekleri: kabul edilene kadar ayrı bölümde gösterilir
+                            val (requestConvs, normalConvs) = conversations.partition { it.chatRoomId in incomingRequestRooms }
+                            if (requestConvs.isNotEmpty()) {
+                                item(key = "requests_header") {
+                                    Text(
+                                        text = "Mesaj istekleri (${requestConvs.size})",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = PrimaryPurple,
+                                        modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                                    )
+                                }
+                                items(requestConvs, key = { "req_" + it.chatRoomId }) { conv ->
+                                    ConversationItem(
+                                        conversation = conv,
+                                        onClick = { onNavigateToPrivateDM(conv.otherUserId, conv.otherUserName) },
+                                        onDelete = { convToDelete = conv }
+                                    )
+                                }
+                                if (normalConvs.isNotEmpty()) {
+                                    item(key = "chats_header") {
+                                        Text(
+                                            text = "Sohbetler",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.padding(start = 4.dp, top = 8.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            items(normalConvs, key = { it.chatRoomId }) { conv ->
                                 ConversationItem(
                                     conversation = conv,
                                     onClick = {

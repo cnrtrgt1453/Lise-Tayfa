@@ -163,24 +163,55 @@ class ChatRepository(
             createdAt = now
         )
 
+        val senderDoc = firestore.collection("users").document(senderId).get().await()
+        val receiverDoc = firestore.collection("users").document(receiverId).get().await()
+        val senderRole = senderDoc.getString("role").orEmpty()
+        val receiverRole = receiverDoc.getString("role").orEmpty()
+
         // Öğrenci bir öğretmene yazıyorsa öğretmenin cevap verebilmesi için iletişim izni açılır
         // (öğretmen, öğretmen olmayan birine yalnızca bu izin varsa yazabilir; bkz. firestore.rules)
-        runCatching {
-            val senderRole = firestore.collection("users").document(senderId).get().await().getString("role").orEmpty()
-            if (senderRole != com.cotx.app.data.model.User.ROLE_TEACHER) {
-                val receiverRole = firestore.collection("users").document(receiverId).get().await().getString("role").orEmpty()
-                if (receiverRole == com.cotx.app.data.model.User.ROLE_TEACHER) {
-                    LessonRepository(firestore).ensureContact(senderId, receiverId)
-                }
-            }
-        }.onFailure { e ->
-            android.util.Log.w("ChatRepository", "Lesson contact could not be ensured: ${e.message}")
+        if (senderRole != com.cotx.app.data.model.User.ROLE_TEACHER &&
+            receiverRole == com.cotx.app.data.model.User.ROLE_TEACHER
+        ) {
+            runCatching { LessonRepository(firestore).ensureContact(senderId, receiverId) }
+                .onFailure { e -> android.util.Log.w("ChatRepository", "Lesson contact could not be ensured: ${e.message}") }
         }
 
-        // Save message in chat room
-        firestore.collection("chat_rooms").document(roomId)
-            .collection("messages").document(messageId)
-            .set(message).await()
+        // Mesaj isteği durumu (öğretmen olmayan iki kişi arasında; bkz. firestore.rules dmAllowed)
+        val requestRef = requestRef(roomId)
+        val status = dmStatus(
+            me = senderId,
+            openByRelation = isOpenByRelation(senderId, senderRole, receiverRole, receiverDoc.get("following")),
+            request = requestRef.get().await().let { if (it.exists()) MessageRequestInfo.from(it.data) else null }
+        )
+        when (status) {
+            DmStatus.PENDING_SENT -> throw DmLockedException("Mesaj isteğin henüz kabul edilmedi.")
+            DmStatus.DECLINED_SENT -> throw DmLockedException("Bu kişi mesaj isteğini kabul etmedi.")
+            else -> Unit
+        }
+
+        // Mesaj, iki taraftaki sohbet kaydı ve (gerekirse) istek tek batch'te yazılır:
+        // kurallar ilk mesajı, aynı batch'te açılan istekle doğrular.
+        val batch = firestore.batch()
+        when (status) {
+            DmStatus.NEED_REQUEST -> batch.set(
+                requestRef,
+                mapOf(
+                    "from" to senderId,
+                    "to" to receiverId,
+                    "status" to REQUEST_PENDING,
+                    "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+            )
+            // Alıcı yanıt yazarsa isteği kabul etmiş olur
+            DmStatus.PENDING_RECEIVED, DmStatus.DECLINED_RECEIVED -> batch.update(requestRef, acceptUpdate())
+            else -> Unit
+        }
+
+        batch.set(
+            firestore.collection("chat_rooms").document(roomId).collection("messages").document(messageId),
+            message
+        )
 
         // Update sender's conversation list (sender has read their own sent message)
         val senderConv = ChatConversation(
@@ -192,9 +223,10 @@ class ChatRepository(
             isRead = true,
             lastMessageTime = now
         )
-        firestore.collection("users").document(senderId)
-            .collection("conversations").document(roomId)
-            .set(senderConv).await()
+        batch.set(
+            firestore.collection("users").document(senderId).collection("conversations").document(roomId),
+            senderConv
+        )
 
         // Update receiver's conversation list (receiver hasn't read it yet -> isRead = false)
         val receiverConv = ChatConversation(
@@ -206,9 +238,11 @@ class ChatRepository(
             isRead = false,
             lastMessageTime = now
         )
-        firestore.collection("users").document(receiverId)
-            .collection("conversations").document(roomId)
-            .set(receiverConv).await()
+        batch.set(
+            firestore.collection("users").document(receiverId).collection("conversations").document(roomId),
+            receiverConv
+        )
+        batch.commit().await()
 
         // Trigger cleanup of older messages
         CoroutineScope(Dispatchers.IO).launch {
@@ -278,6 +312,59 @@ class ChatRepository(
             .delete().await()
     }
 
+    // ---------------- Mesaj istekleri ----------------
+
+    private fun requestRef(roomId: String) = firestore.collection(REQUESTS).document(roomId)
+
+    private fun acceptUpdate() = mapOf(
+        "status" to REQUEST_ACCEPTED,
+        "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+    )
+
+    /** Öğretmen içeren odalar ya da alıcının göndereni takip etmesi: istek gerekmez */
+    private fun isOpenByRelation(me: String, myRole: String, otherRole: String, otherFollowing: Any?): Boolean =
+        myRole == com.cotx.app.data.model.User.ROLE_TEACHER ||
+            otherRole == com.cotx.app.data.model.User.ROLE_TEACHER ||
+            (otherFollowing as? List<*>)?.contains(me) == true
+
+    /** Sohbet ekranı için: istek gerekmeyen ilişki var mı (rol / takip) */
+    suspend fun isOpenByRelation(me: String, other: String): Boolean {
+        val myRole = firestore.collection("users").document(me).get().await().getString("role").orEmpty()
+        val otherDoc = firestore.collection("users").document(other).get().await()
+        return isOpenByRelation(me, myRole, otherDoc.getString("role").orEmpty(), otherDoc.get("following"))
+    }
+
+    /** Odanın mesaj isteğini canlı dinler (yoksa null) */
+    fun listenRequest(roomId: String, onUpdate: (MessageRequestInfo?) -> Unit): ListenerRegistration =
+        requestRef(roomId).addSnapshotListener { snapshot, error ->
+            if (error != null) return@addSnapshotListener
+            onUpdate(snapshot?.takeIf { it.exists() }?.let { MessageRequestInfo.from(it.data) })
+        }
+
+    /** Kullanıcıya gelen, bekleyen isteklerin oda kimlikleri */
+    fun listenIncomingRequests(userId: String, onUpdate: (Set<String>) -> Unit): ListenerRegistration =
+        firestore.collection(REQUESTS)
+            .whereEqualTo("to", userId)
+            .whereEqualTo("status", REQUEST_PENDING)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null || snapshot == null) return@addSnapshotListener
+                onUpdate(snapshot.documents.map { it.id }.toSet())
+            }
+
+    /** Alıcı isteği kabul eder ya da reddeder */
+    suspend fun respondToRequest(roomId: String, accept: Boolean): Result<Unit> = runCatching {
+        if (accept) {
+            requestRef(roomId).update(acceptUpdate()).await()
+        } else {
+            requestRef(roomId).update(
+                mapOf(
+                    "status" to REQUEST_DECLINED,
+                    "updatedAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+    }
+
     /**
      * Listen for all private conversations of a user (keeping only conversations from last 5 days)
      */
@@ -297,3 +384,50 @@ class ChatRepository(
             }
     }
 }
+
+private const val REQUESTS = "message_requests"
+private const val REQUEST_PENDING = "pending"
+private const val REQUEST_ACCEPTED = "accepted"
+private const val REQUEST_DECLINED = "declined"
+
+/** message_requests/{roomId} belgesi */
+data class MessageRequestInfo(val from: String, val to: String, val status: String) {
+    companion object {
+        fun from(data: Map<String, Any?>?): MessageRequestInfo? {
+            if (data == null) return null
+            return MessageRequestInfo(
+                from = data["from"] as? String ?: "",
+                to = data["to"] as? String ?: "",
+                status = data["status"] as? String ?: ""
+            )
+        }
+    }
+}
+
+/** İki kişi arasındaki özel mesaj durumu (kendi açımdan) */
+enum class DmStatus {
+    /** Serbestçe yazılabilir */
+    OPEN,
+    /** İlk mesaj bir istek olarak gidecek */
+    NEED_REQUEST,
+    /** İsteğim bekliyor: yeni mesaj yazamam */
+    PENDING_SENT,
+    /** İsteğim reddedildi */
+    DECLINED_SENT,
+    /** Bana istek geldi: kabul/ret bekleniyor */
+    PENDING_RECEIVED,
+    /** Bana gelen isteği reddettim */
+    DECLINED_RECEIVED
+}
+
+fun dmStatus(me: String, openByRelation: Boolean, request: MessageRequestInfo?): DmStatus = when {
+    request?.status == REQUEST_ACCEPTED -> DmStatus.OPEN
+    request != null && request.to == me ->
+        if (request.status == REQUEST_DECLINED) DmStatus.DECLINED_RECEIVED else DmStatus.PENDING_RECEIVED
+    openByRelation -> DmStatus.OPEN
+    request == null -> DmStatus.NEED_REQUEST
+    request.status == REQUEST_DECLINED -> DmStatus.DECLINED_SENT
+    else -> DmStatus.PENDING_SENT
+}
+
+class DmLockedException(message: String) : Exception(message)

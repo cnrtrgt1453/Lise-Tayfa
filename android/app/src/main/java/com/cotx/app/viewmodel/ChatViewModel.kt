@@ -33,7 +33,12 @@ class ChatViewModel(
     private val _unreadMessageCount = MutableStateFlow(0)
     val unreadMessageCount: StateFlow<Int> = _unreadMessageCount.asStateFlow()
 
+    // Bana gelen, bekleyen mesaj isteklerinin oda kimlikleri
+    private val _incomingRequestRooms = MutableStateFlow<Set<String>>(emptySet())
+    val incomingRequestRooms: StateFlow<Set<String>> = _incomingRequestRooms.asStateFlow()
+
     private var globalListener: ListenerRegistration? = null
+    private var requestsListener: ListenerRegistration? = null
     private var conversationsListener: ListenerRegistration? = null
 
     fun selectTab(tab: MessagesTab) {
@@ -46,6 +51,12 @@ class ChatViewModel(
         if (globalListener == null) {
             globalListener = chatRepository.listenGlobalMessages { messages ->
                 _globalMessages.value = messages
+            }
+        }
+
+        if (requestsListener == null) {
+            requestsListener = chatRepository.listenIncomingRequests(userId) { rooms ->
+                _incomingRequestRooms.value = rooms
             }
         }
 
@@ -108,5 +119,6 @@ class ChatViewModel(
         super.onCleared()
         globalListener?.remove()
         conversationsListener?.remove()
+        requestsListener?.remove()
     }
 }

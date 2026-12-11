@@ -368,7 +368,9 @@ class QuestionRepository(
                     senderPhotoUrl = userPhotoUrl,
                     questionId = questionId,
                     type = "LIKE",
-                    message = "${userName.ifEmpty { "Bir öğrenci" }} çözümünü/yorumunu beğendi ❤️"
+                    message = "${userName.ifEmpty { "Bir öğrenci" }} çözümünü/yorumunu beğendi ❤️",
+                    // Kurallar bildirimi beğenilen yorumla doğrular
+                    targetId = solutionId
                 )
             }
         }
@@ -503,7 +505,9 @@ class QuestionRepository(
                         senderPhotoUrl = authorPhotoUrl,
                         questionId = questionId,
                         type = "COMMENT",
-                        message = notifMessage
+                        message = notifMessage,
+                        // Kurallar bildirimi yeni yorumla (yazarı ve yanıtladığı yorum) doğrular
+                        targetId = solutionId
                     )
                 }
             } else {
@@ -522,7 +526,8 @@ class QuestionRepository(
                         senderPhotoUrl = authorPhotoUrl,
                         questionId = questionId,
                         type = "COMMENT",
-                        message = notifMessage
+                        message = notifMessage,
+                        targetId = solutionId
                     )
                 }
             }
