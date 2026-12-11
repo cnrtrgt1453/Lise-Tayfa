@@ -151,8 +151,35 @@ data class Lesson(
     val status: String = LessonConstants.LESSON_INVITED,
     val seriesId: String = "",
     val cancelledBy: String = "",
-    val createdAt: Date? = null
+    val createdAt: Date? = null,
+    /** Uygulama dışı öğrenciyle ders: öğretmen kendi takibi için ekler; onay/bildirim yok, studentId boş */
+    val external: Boolean = false,
+    val externalStudentId: String = ""
 ) {
     @get:com.google.firebase.firestore.Exclude
     val endAt: Date? get() = startAt?.let { Date(it.time + durationMinutes * 60_000L) }
+
+    /** Öğrenciyi gruplamak için anahtar: uygulamadaki öğrencide UID, uygulama dışında "ext:<kimlik>" */
+    @get:com.google.firebase.firestore.Exclude
+    val studentKey: String get() = if (external) ExternalStudent.key(externalStudentId) else studentId
+}
+
+/**
+ * Öğretmenin uygulama dışındaki öğrencisi (users/{öğretmen}/external_students/{id}).
+ * Yalnızca öğretmen görür; dersleri ve kazancı takip etmek içindir.
+ */
+data class ExternalStudent(
+    val id: String = "",
+    val name: String = "",
+    val note: String = "",
+    val createdAt: Date? = null
+) {
+    companion object {
+        const val KEY_PREFIX = "ext:"
+        const val MAX_NAME = 60
+        const val MAX_NOTE = 200
+        fun key(id: String) = KEY_PREFIX + id
+        fun isKey(key: String?) = key?.startsWith(KEY_PREFIX) == true
+        fun idFromKey(key: String) = key.removePrefix(KEY_PREFIX)
+    }
 }

@@ -184,8 +184,12 @@ fun MyLessonsScreen(
             title = { Text(if (isCancel) "Ders iptal edilsin mi?" else "Ders silinsin mi?") },
             text = {
                 Text(
-                    if (isCancel) "${lesson.subject} · ${ScheduleRepository.formatDateTime(lesson.startAt)}\nKarşı tarafa iptal bildirimi gider."
-                    else "Bu ders listenden kalıcı olarak silinir."
+                    when {
+                        isCancel && lesson.external -> "${lesson.subject} · ${ScheduleRepository.formatDateTime(lesson.startAt)}"
+                        isCancel -> "${lesson.subject} · ${ScheduleRepository.formatDateTime(lesson.startAt)}\nKarşı tarafa iptal bildirimi gider."
+                        lesson.status == LessonConstants.LESSON_DONE -> "Bu ders listenden kalıcı olarak silinir ve aylık kazancından düşer."
+                        else -> "Bu ders listenden kalıcı olarak silinir."
+                    }
                 )
             },
             confirmButton = {
@@ -201,7 +205,7 @@ fun MyLessonsScreen(
 }
 
 private fun emptyText(tab: Int, isTeacher: Boolean) = when (tab) {
-    0 -> if (isTeacher) "Onay bekleyen davetin yok. \"Ders Planla\" ile öğrencine ders daveti gönder."
+    0 -> if (isTeacher) "Onay bekleyen davetin yok. \"Ders Planla\" ile öğrencine ders daveti gönder ya da uygulama dışındaki öğrencinin dersini ekle."
     else "Bekleyen ders davetin yok. Öğretmenin ders planladığında burada görünür."
     1 -> "Yaklaşan dersin yok."
     else -> "Geçmiş dersin yok."
@@ -257,14 +261,20 @@ private fun LessonSessionCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f).clickable { onOpenProfile(otherId) }
+                    modifier = Modifier.weight(1f).then(
+                        if (lesson.external) Modifier else Modifier.clickable { onOpenProfile(otherId) }
+                    )
                 ) {
                     LessonAvatar(otherName, otherPhoto, size = 40.dp)
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(otherName.ifEmpty { if (isTeacher) "Öğrenci" else "Öğretmen" }, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (isTeacher) "Öğrencin" else "Öğretmenin",
+                            when {
+                                lesson.external -> "Uygulama dışı öğrencin"
+                                isTeacher -> "Öğrencin"
+                                else -> "Öğretmenin"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -321,12 +331,14 @@ private fun LessonSessionCard(
                         }
                         isTeacher && lesson.status == LessonConstants.LESSON_DONE -> {
                             TextButton(onClick = { onMarkDone(false) }) { Text("Yapıldı işaretini geri al") }
+                            // Uygulama dışı dersler yalnızca öğretmenin kaydıdır; yanlış girileni silebilir
+                            if (lesson.external) TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
                         }
                         isTeacher && lesson.status in listOf(LessonConstants.LESSON_DECLINED, LessonConstants.LESSON_CANCELLED) -> {
                             TextButton(onClick = onDelete) { Text("Sil", color = MaterialTheme.colorScheme.error) }
                         }
                     }
-                    TextButton(onClick = { onMessage(otherId, otherName) }) { Text("Mesaj") }
+                    if (!lesson.external) TextButton(onClick = { onMessage(otherId, otherName) }) { Text("Mesaj") }
                 }
             }
         }

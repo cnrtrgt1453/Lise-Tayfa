@@ -359,6 +359,18 @@ service cloud.firestore {
         allow read, delete: if docId == 'teacherDocument' && isAdmin();
       }
 
+      // Öğretmenin uygulama dışındaki öğrencileri (ders takibi için). Yalnızca öğretmenin kendisi görür.
+      match /external_students/{studentId} {
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create, update: if request.auth != null
+                              && request.auth.uid == userId
+                              && roleOf(userId) == 'teacher'
+                              && request.resource.data.keys().hasOnly(['name', 'note', 'createdAt'])
+                              && requiredString(request.resource.data, 'name', 1, 60)
+                              && optionalString(request.resource.data, 'note', 200)
+                              && request.resource.data.createdAt is timestamp;
+      }
+
       // Kullanıcının sohbet kutusu (conversations)
       // - Sahibi okuyabilir, silebilir, güncelleyebilir (okundu işaretleme vb.)
       // - Sohbetin diğer katılımcısı, mesaj gönderirken alıcının listesine
@@ -626,26 +638,47 @@ service cloud.firestore {
           && d.durationMinutes is int
           && d.durationMinutes >= 15 && d.durationMinutes <= 300;
       }
-      function validLesson(d) {
-        return d.keys().hasOnly(lessonKeys()) && d.keys().hasAll(lessonKeys())
-          && d.id == lessonId
+      // Uygulama içi ve uygulama dışı derslerin ortak alan kontrolleri
+      function validLessonCommon(d) {
+        return d.id == lessonId
           && d.teacherId == request.auth.uid
-          && d.studentId is string && d.studentId.size() > 0 && d.studentId != request.auth.uid
           && requiredString(d, 'teacherName', 0, 100)
-          && requiredString(d, 'studentName', 0, 100)
           && requiredString(d, 'teacherPhotoUrl', 0, maxPhoto())
-          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto())
           && requiredString(d, 'subject', 1, 60)
           && d.fee is int && d.fee >= 0 && d.fee <= 100000
           && d.lessonMode in ['online', 'face_to_face']
           && requiredString(d, 'note', 0, 500)
           && requiredString(d, 'seriesId', 0, 64)
-          && d.status == 'invited'
           && d.cancelledBy == ''
           && d.createdAt == request.time
           && d.updatedAt == request.time
           && validTime(d);
       }
+      function validLesson(d) {
+        return d.keys().hasOnly(lessonKeys()) && d.keys().hasAll(lessonKeys())
+          && validLessonCommon(d)
+          && d.studentId is string && d.studentId.size() > 0 && d.studentId != request.auth.uid
+          && requiredString(d, 'studentName', 0, 100)
+          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto())
+          && d.status == 'invited';
+      }
+      // Uygulama dışı öğrenciyle ders: öğretmenin kendi takibi. Öğrenci hesabı yok (studentId boş),
+      // onay beklemez ("accepted" olarak oluşur), öğrenci öğretmenin external_students listesinde olmalı.
+      function externalLessonKeys() {
+        return lessonKeys().concat(['external', 'externalStudentId']);
+      }
+      function validExternalLesson(d) {
+        return d.keys().hasOnly(externalLessonKeys()) && d.keys().hasAll(externalLessonKeys())
+          && validLessonCommon(d)
+          && d.external == true
+          && requiredString(d, 'externalStudentId', 1, 64)
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid)/external_students/$(d.externalStudentId))
+          && d.studentId == ''
+          && d.studentPhotoUrl == ''
+          && requiredString(d, 'studentName', 1, 100)
+          && d.status == 'accepted';
+      }
+      function isExternalLesson() { return resource.data.get('external', false) == true; }
       function isLessonTeacher() { return request.auth.uid == resource.data.teacherId; }
       function isLessonStudent() { return request.auth.uid == resource.data.studentId; }
       function lessonChanged() { return request.resource.data.diff(resource.data).affectedKeys(); }
@@ -657,8 +690,9 @@ service cloud.firestore {
 
       allow create: if request.auth != null
                     && isVerifiedTeacher()
-                    && validLesson(request.resource.data)
-                    && exists(/databases/$(database)/documents/lesson_contacts/$(roomOf(request.auth.uid, request.resource.data.studentId)));
+                    && ((validLesson(request.resource.data)
+                          && exists(/databases/$(database)/documents/lesson_contacts/$(roomOf(request.auth.uid, request.resource.data.studentId))))
+                        || validExternalLesson(request.resource.data));
 
       allow update: if request.auth != null
                     && request.resource.data.updatedAt == request.time
@@ -679,16 +713,21 @@ service cloud.firestore {
                             || (fromStatus('done') && toStatus('accepted')))
                         && lessonChanged().hasOnly(['status', 'updatedAt']))
                       // Öğretmen zamanı değiştirir; ders yeniden öğrencinin onayına düşer
-                      || (isLessonTeacher() && (fromStatus('invited') || fromStatus('accepted'))
+                      || (isLessonTeacher() && !isExternalLesson() && (fromStatus('invited') || fromStatus('accepted'))
                         && toStatus('invited')
                         && validTime(request.resource.data)
                         && lessonChanged().hasOnly(['startAt', 'durationMinutes', 'status', 'updatedAt']))
+                      // Uygulama dışı öğrencinin dersi: zaman doğrudan değişir, onaya düşmez
+                      || (isLessonTeacher() && isExternalLesson() && fromStatus('accepted') && toStatus('accepted')
+                        && validTime(request.resource.data)
+                        && lessonChanged().hasOnly(['startAt', 'durationMinutes', 'updatedAt']))
                     );
 
-      // Öğretmen yapılmamış dersi silebilir (yapılan dersler kazanç kaydıdır)
+      // Öğretmen yapılmamış dersi silebilir (yapılan dersler kazanç kaydıdır).
+      // Uygulama dışı öğrencinin dersleri yalnızca öğretmenin kaydıdır; her durumda silinebilir.
       allow delete: if request.auth != null
                     && isLessonTeacher()
-                    && resource.data.status in ['invited', 'declined', 'cancelled'];
+                    && (resource.data.status in ['invited', 'declined', 'cancelled'] || isExternalLesson());
     }
 
     // 12. HERKESE AÇIK ÖĞRETMEN TAKVİMİ (teacher_calendars) — v2 Aşama 5

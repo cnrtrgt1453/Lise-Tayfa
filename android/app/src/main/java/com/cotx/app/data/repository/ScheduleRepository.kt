@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.data.model.ExternalStudent
 import com.cotx.app.data.model.Lesson
 import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.data.model.User
@@ -37,11 +38,14 @@ class ScheduleRepository(
         val fee: Int?,
         val lessonMode: String,
         val note: String,
-        val repeatWeeks: Int
+        val repeatWeeks: Int,
+        /** Doluysa uygulama dışı öğrenci (studentId boş kalır) */
+        val externalStudentId: String = ""
     )
 
     fun validate(d: LessonDraft, now: Date = Date()): String? = when {
-        d.studentId.isBlank() -> "Öğrenci seç."
+        d.studentId.isBlank() && d.externalStudentId.isBlank() -> "Öğrenci seç."
+        d.externalStudentId.isNotBlank() && d.studentName.isBlank() -> "Öğrenci seç."
         d.subject.isBlank() -> "Ders seç."
         d.startAt == null -> "Tarih ve saat seç."
         d.startAt.time < now.time - LessonConstants.MAX_DAYS_BACK * DAY_MS ->
@@ -57,9 +61,14 @@ class ScheduleRepository(
         else -> null
     }
 
-    /** Davet(ler)i tek batch'te oluşturur; öğrenciye tek bildirim gider. Oluşan ders sayısını döndürür. */
+    /**
+     * Davet(ler)i tek batch'te oluşturur; öğrenciye tek bildirim gider. Oluşan ders sayısını döndürür.
+     * Uygulama dışı öğrencide (externalStudentId dolu) dersler onaysız, doğrudan "kabul edildi" olarak
+     * öğretmenin programına eklenir ve bildirim gönderilmez.
+     */
     suspend fun inviteLessons(teacher: User, d: LessonDraft): Result<Int> = runCatching {
         validate(d)?.let { throw IllegalArgumentException(it) }
+        val external = d.externalStudentId.isNotBlank()
         val start = d.startAt!!
         val seriesId = if (d.repeatWeeks > 1) UUID.randomUUID().toString() else ""
         val batch = firestore.batch()
@@ -67,23 +76,26 @@ class ScheduleRepository(
         repeat(d.repeatWeeks) { week ->
             val ref = lessons.document()
             if (week == 0) firstId = ref.id
+            val extra = if (external) {
+                mapOf("external" to true, "externalStudentId" to d.externalStudentId)
+            } else emptyMap()
             batch.set(
                 ref,
-                mapOf(
+                extra + mapOf(
                     "id" to ref.id,
                     "teacherId" to teacher.uid,
                     "teacherName" to teacher.displayName.take(100),
                     "teacherPhotoUrl" to teacher.photoUrl,
-                    "studentId" to d.studentId,
+                    "studentId" to if (external) "" else d.studentId,
                     "studentName" to d.studentName.take(100),
-                    "studentPhotoUrl" to d.studentPhotoUrl,
+                    "studentPhotoUrl" to if (external) "" else d.studentPhotoUrl,
                     "subject" to d.subject,
                     "startAt" to Timestamp(Date(start.time + week * WEEK_MS)),
                     "durationMinutes" to d.durationMinutes,
                     "fee" to d.fee!!,
                     "lessonMode" to d.lessonMode,
                     "note" to d.note.trim(),
-                    "status" to LessonConstants.LESSON_INVITED,
+                    "status" to if (external) LessonConstants.LESSON_ACCEPTED else LessonConstants.LESSON_INVITED,
                     "seriesId" to seriesId,
                     "cancelledBy" to "",
                     "createdAt" to FieldValue.serverTimestamp(),
@@ -92,6 +104,7 @@ class ScheduleRepository(
             )
         }
         batch.commit().await()
+        if (external) return@runCatching d.repeatWeeks
         val whenText = formatDateTime(start)
         val msg = if (d.repeatWeeks > 1) {
             "${teacher.displayName} seni ${d.subject} dersine davet etti: $whenText'ten başlayarak ${d.repeatWeeks} hafta, her hafta 📅"
@@ -153,6 +166,7 @@ class ScheduleRepository(
                 "updatedAt" to FieldValue.serverTimestamp()
             )
         ).await()
+        if (lesson.external) return@runCatching
         val other = if (by.uid == lesson.teacherId) lesson.studentId else lesson.teacherId
         notify(other, by, LessonConstants.NOTIF_LESSON_CANCELLED, lesson.id,
             "${by.displayName} ${formatDateTime(lesson.startAt)} tarihli ${lesson.subject} dersini iptal etti.")
@@ -168,12 +182,25 @@ class ScheduleRepository(
         ).await()
     }
 
-    /** Öğretmen tarih/saat/süreyi değiştirir; ders yeniden öğrencinin onayına düşer */
+    /**
+     * Öğretmen tarih/saat/süreyi değiştirir; ders yeniden öğrencinin onayına düşer.
+     * Uygulama dışı öğrencinin dersi onaysız kalır ("kabul edildi"), bildirim gitmez.
+     */
     suspend fun reschedule(lesson: Lesson, newStart: Date, durationMinutes: Int, teacher: User): Result<Unit> = runCatching {
         val now = Date()
         require(newStart.time >= now.time - LessonConstants.MAX_DAYS_BACK * DAY_MS &&
             newStart.time <= now.time + LessonConstants.MAX_DAYS_AHEAD * DAY_MS) { "Tarih geçersiz." }
         require(durationMinutes in 15..300) { "Süre geçersiz." }
+        if (lesson.external) {
+            lessons.document(lesson.id).update(
+                mapOf(
+                    "startAt" to Timestamp(newStart),
+                    "durationMinutes" to durationMinutes,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            return@runCatching
+        }
         lessons.document(lesson.id).update(
             mapOf(
                 "startAt" to Timestamp(newStart),
@@ -186,7 +213,7 @@ class ScheduleRepository(
             "${teacher.displayName} ${lesson.subject} dersinin zamanını değiştirdi: ${formatDateTime(newStart)}. Onayın bekleniyor 📅")
     }
 
-    /** Öğretmen yalnızca yapılmamış (bekleyen, reddedilen, iptal edilen) dersi silebilir */
+    /** Öğretmen yapılmamış (bekleyen, reddedilen, iptal edilen) dersi; uygulama dışı öğrencinin her dersini silebilir */
     suspend fun deleteLesson(lessonId: String): Result<Unit> = runCatching {
         lessons.document(lessonId).delete().await()
     }
@@ -204,6 +231,40 @@ class ScheduleRepository(
         else AuthRepository().getUsersByIds(ids).getOrThrow()
             .filter { !it.isTeacher }
             .sortedBy { it.displayName.lowercase(Locale("tr", "TR")) }
+    }
+
+    // ---------------- Uygulama dışı öğrenciler ----------------
+
+    private fun externalStudents(teacherId: String) =
+        firestore.collection("users").document(teacherId).collection(EXTERNAL_STUDENTS)
+
+    /** Öğretmenin uygulama dışı öğrencileri, ada göre sıralı */
+    suspend fun getExternalStudents(teacherId: String): Result<List<ExternalStudent>> = runCatching {
+        externalStudents(teacherId).get().await().documents.map { doc ->
+            ExternalStudent(
+                id = doc.id,
+                name = doc.getString("name").orEmpty(),
+                note = doc.getString("note").orEmpty(),
+                createdAt = doc.getTimestamp("createdAt")?.toDate()
+            )
+        }.sortedBy { it.name.lowercase(Locale("tr", "TR")) }
+    }
+
+    /** Yeni uygulama dışı öğrenci ekler ve oluşan kaydı döndürür */
+    suspend fun addExternalStudent(teacherId: String, name: String, note: String): Result<ExternalStudent> = runCatching {
+        val cleanName = name.trim()
+        val cleanNote = note.trim()
+        require(cleanName.isNotEmpty()) { "Öğrencinin adını yaz." }
+        require(cleanName.length <= ExternalStudent.MAX_NAME) { "Ad en fazla ${ExternalStudent.MAX_NAME} karakter olabilir." }
+        require(cleanNote.length <= ExternalStudent.MAX_NOTE) { "Not en fazla ${ExternalStudent.MAX_NOTE} karakter olabilir." }
+        val ref = externalStudents(teacherId).document()
+        ref.set(mapOf("name" to cleanName, "note" to cleanNote, "createdAt" to FieldValue.serverTimestamp())).await()
+        ExternalStudent(id = ref.id, name = cleanName, note = cleanNote, createdAt = Date())
+    }
+
+    /** Öğrenciyi listeden kaldırır; geçmiş dersleri ve kazanç kayıtları korunur */
+    suspend fun deleteExternalStudent(teacherId: String, id: String): Result<Unit> = runCatching {
+        externalStudents(teacherId).document(id).delete().await()
     }
 
     // ---------------- Herkese açık takvim (v2 Aşama 5) ----------------
@@ -273,6 +334,7 @@ class ScheduleRepository(
     companion object {
         const val LESSONS = "lessons"
         const val CALENDARS = "teacher_calendars"
+        const val EXTERNAL_STUDENTS = "external_students"
         const val CALENDAR_DAYS = 28
         const val MAX_SLOTS = 150
         /** Son yazılan takvim özeti (gereksiz yazmayı önler) */

@@ -66,7 +66,7 @@ object LessonStats {
         val accepted = month.filter { it.status == LessonConstants.LESSON_ACCEPTED }
         val unmarked = accepted.filter { it.endAt?.after(now) == false }
         val planned = accepted - unmarked.toSet()
-        val byStudent = done.groupBy { it.studentId }.map { (id, list) ->
+        val byStudent = done.groupBy { it.studentKey }.map { (id, list) ->
             StudentEarning(id, list.first().studentName, list.size, list.sumOf { it.fee })
         }.sortedByDescending { it.fee }
         return MonthSummary(

@@ -12,6 +12,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Schedule
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.cotx.app.data.model.ExternalStudent
 import com.cotx.app.data.model.Lesson
 import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.data.model.User
@@ -39,7 +41,10 @@ import java.util.Locale
 /**
  * Öğretmen ders daveti gönderir (v2 Aşama 4). [lessonId] verilirse yalnızca zaman değiştirilir
  * (yeniden planlama; ders tekrar öğrencinin onayına düşer).
- * [presetStudentId] sohbet ekranından gelindiğinde öğrenciyi önceden seçer.
+ * [presetStudentId] sohbet ekranından gelindiğinde öğrenciyi önceden seçer; uygulama dışı öğrenci
+ * için "ext:<kimlik>" biçimindedir.
+ * Öğretmen uygulama dışındaki öğrencilerini de ekleyebilir: onların dersleri onaysız, doğrudan
+ * programa eklenir ve kimseye bildirim gitmez.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -56,6 +61,8 @@ fun ScheduleLessonScreen(
     val isReschedule = !lessonId.isNullOrEmpty()
 
     var students by remember { mutableStateOf<List<User>>(emptyList()) }
+    var externals by remember { mutableStateOf<List<ExternalStudent>>(emptyList()) }
+    var showAddExternal by remember { mutableStateOf(false) }
     var existing by remember { mutableStateOf<Lesson?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
@@ -85,13 +92,17 @@ fun ScheduleLessonScreen(
                 }
                 .onFailure { loadError = "Ders yüklenemedi. Bağlantını kontrol et." }
         } else {
-            repository.getContactStudents(teacher.uid)
-                .onSuccess { list ->
-                    students = list
-                    if (studentId.isNotEmpty() && list.none { it.uid == studentId }) studentId = ""
-                    if (studentId.isEmpty() && list.size == 1) studentId = list.first().uid
-                }
-                .onFailure { loadError = "Öğrenci listesi yüklenemedi. Bağlantını kontrol et." }
+            val contactsResult = repository.getContactStudents(teacher.uid)
+            val externalsResult = repository.getExternalStudents(teacher.uid)
+            if (contactsResult.isFailure || externalsResult.isFailure) {
+                loadError = "Öğrenci listesi yüklenemedi. Bağlantını kontrol et."
+            } else {
+                students = contactsResult.getOrThrow()
+                externals = externalsResult.getOrThrow()
+                val keys = students.map { it.uid } + externals.map { ExternalStudent.key(it.id) }
+                if (studentId.isNotEmpty() && studentId !in keys) studentId = ""
+                if (studentId.isEmpty() && keys.size == 1) studentId = keys.first()
+            }
         }
         isLoading = false
     }
@@ -122,6 +133,10 @@ fun ScheduleLessonScreen(
         }.show()
     }
 
+    val selectedExternal = if (ExternalStudent.isKey(studentId)) {
+        externals.firstOrNull { it.id == ExternalStudent.idFromKey(studentId) }
+    } else null
+
     fun submit() {
         if (isSaving) return
         if (isReschedule) {
@@ -134,7 +149,8 @@ fun ScheduleLessonScreen(
             scope.launch {
                 repository.reschedule(lesson, start, duration, teacher)
                     .onSuccess {
-                        Toast.makeText(context, "Yeni zaman öğrencinin onayına gönderildi.", Toast.LENGTH_SHORT).show()
+                        val text = if (lesson.external) "Dersin zamanı güncellendi." else "Yeni zaman öğrencinin onayına gönderildi."
+                        Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
                         onDone()
                     }
                     .onFailure { Toast.makeText(context, it.message ?: "Kaydedilemedi.", Toast.LENGTH_LONG).show() }
@@ -145,7 +161,7 @@ fun ScheduleLessonScreen(
         val student = students.firstOrNull { it.uid == studentId }
         val draft = ScheduleRepository.LessonDraft(
             studentId = student?.uid.orEmpty(),
-            studentName = student?.displayName.orEmpty(),
+            studentName = selectedExternal?.name ?: student?.displayName.orEmpty(),
             studentPhotoUrl = student?.photoUrl.orEmpty(),
             subject = subject,
             startAt = startAt,
@@ -153,7 +169,8 @@ fun ScheduleLessonScreen(
             fee = feeText.trim().toIntOrNull(),
             lessonMode = mode,
             note = note,
-            repeatWeeks = repeatWeeks
+            repeatWeeks = repeatWeeks,
+            externalStudentId = selectedExternal?.id.orEmpty()
         )
         repository.validate(draft)?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); return
@@ -162,7 +179,12 @@ fun ScheduleLessonScreen(
         scope.launch {
             repository.inviteLessons(teacher, draft)
                 .onSuccess { count ->
-                    val text = if (count > 1) "$count derslik davet gönderildi." else "Ders daveti gönderildi."
+                    val text = when {
+                        draft.externalStudentId.isNotEmpty() && count > 1 -> "$count ders programına eklendi."
+                        draft.externalStudentId.isNotEmpty() -> "Ders programına eklendi."
+                        count > 1 -> "$count derslik davet gönderildi."
+                        else -> "Ders daveti gönderildi."
+                    }
                     Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
                     onDone()
                 }
@@ -170,7 +192,8 @@ fun ScheduleLessonScreen(
                     Toast.makeText(
                         context,
                         it.message?.takeIf { msg -> it is IllegalArgumentException && msg.isNotBlank() }
-                            ?: "Davet gönderilemedi. Bağlantını kontrol et.",
+                            ?: if (draft.externalStudentId.isNotEmpty()) "Ders eklenemedi. Bağlantını kontrol et."
+                            else "Davet gönderilemedi. Bağlantını kontrol et.",
                         Toast.LENGTH_LONG
                     ).show()
                 }
@@ -192,9 +215,6 @@ fun ScheduleLessonScreen(
             when {
                 isLoading -> CircularProgressIndicator(color = PrimaryPurple, modifier = Modifier.align(Alignment.Center))
                 loadError != null -> CenteredInfo(loadError!!)
-                !isReschedule && students.isEmpty() -> CenteredInfo(
-                    "Henüz ders planlayabileceğin öğrenci yok. Bir öğrenci teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür."
-                )
                 else -> Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -205,14 +225,19 @@ fun ScheduleLessonScreen(
                     if (isReschedule) {
                         existing?.let { lesson ->
                             Text(
-                                "${lesson.studentName} · ${lesson.subject}\nYeni zaman öğrencinin onayına gider; onaylayana kadar ders \"bekliyor\" görünür.",
+                                if (lesson.external) "${lesson.studentName} · ${lesson.subject}\nUygulama dışı öğrenci: yeni zaman doğrudan kaydedilir."
+                                else "${lesson.studentName} · ${lesson.subject}\nYeni zaman öğrencinin onayına gider; onaylayana kadar ders \"bekliyor\" görünür.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.padding(horizontal = 16.dp)
                             )
                         }
                     } else {
                         Text(
-                            "Davet öğrencinin onayına gider. Kabul ettiğinde ders ikinizin programına eklenir.",
+                            when {
+                                selectedExternal != null -> "Uygulama dışı öğrenci: ders onay beklemeden doğrudan programına eklenir, kimseye bildirim gitmez."
+                                students.isEmpty() && externals.isEmpty() -> "Uygulamadaki öğrencilerin bir teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür. Uygulama dışındaki öğrencilerini de ekleyip derslerini buradan takip edebilirsin."
+                                else -> "Davet öğrencinin onayına gider. Kabul ettiğinde ders ikinizin programına eklenir."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -223,7 +248,29 @@ fun ScheduleLessonScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             students.forEach { s ->
-                                StudentOption(s, selected = s.uid == studentId) { studentId = s.uid }
+                                StudentOption(
+                                    name = s.displayName,
+                                    photoUrl = s.photoUrl,
+                                    subtitle = s.examType.takeIf { it.isNotEmpty() }?.let { ExamSubjectHelper.displayName(it) }.orEmpty(),
+                                    selected = s.uid == studentId
+                                ) { studentId = s.uid }
+                            }
+                            externals.forEach { e ->
+                                val key = ExternalStudent.key(e.id)
+                                StudentOption(
+                                    name = e.name,
+                                    photoUrl = "",
+                                    subtitle = listOf("Uygulama dışı", e.note).filter { it.isNotBlank() }.joinToString(" · "),
+                                    selected = key == studentId
+                                ) { studentId = key }
+                            }
+                            OutlinedButton(
+                                onClick = { showAddExternal = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Uygulama dışı öğrenci ekle")
                             }
                         }
                         FormLabel("Ders")
@@ -284,7 +331,8 @@ fun ScheduleLessonScreen(
                         if (repeatWeeks > 1 && startAt != null) {
                             val day = SimpleDateFormat("EEEE HH:mm", Locale("tr", "TR")).format(startAt!!)
                             Text(
-                                "$repeatWeeks hafta boyunca her $day için ayrı davet oluşur.",
+                                if (selectedExternal != null) "$repeatWeeks hafta boyunca her $day için ayrı ders eklenir."
+                                else "$repeatWeeks hafta boyunca her $day için ayrı davet oluşur.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp)
@@ -302,7 +350,15 @@ fun ScheduleLessonScreen(
                         else {
                             Icon(Icons.Default.Schedule, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (isReschedule) "Yeni Zamanı Gönder" else "Davet Gönder", fontWeight = FontWeight.Bold)
+                            Text(
+                                when {
+                                    isReschedule && existing?.external == true -> "Yeni Zamanı Kaydet"
+                                    isReschedule -> "Yeni Zamanı Gönder"
+                                    selectedExternal != null -> "Dersi Programa Ekle"
+                                    else -> "Davet Gönder"
+                                },
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                     Spacer(Modifier.height(24.dp))
@@ -310,10 +366,92 @@ fun ScheduleLessonScreen(
             }
         }
     }
+
+    if (showAddExternal) {
+        AddExternalStudentDialog(
+            onDismiss = { showAddExternal = false },
+            onSave = { name, studentNote, onResult ->
+                scope.launch {
+                    repository.addExternalStudent(teacher.uid, name, studentNote)
+                        .onSuccess { created ->
+                            externals = (externals + created).sortedBy { it.name.lowercase(Locale("tr", "TR")) }
+                            studentId = ExternalStudent.key(created.id)
+                            showAddExternal = false
+                            onResult(null)
+                        }
+                        .onFailure {
+                            onResult(
+                                it.message?.takeIf { msg -> it is IllegalArgumentException && msg.isNotBlank() }
+                                    ?: "Öğrenci eklenemedi. Bağlantını kontrol et."
+                            )
+                        }
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Uygulama dışı öğrenci ekleme penceresi. [onSave] sonucu bildirir: null başarı, metin hata.
+ * Öğrencilerim ekranı da kullanır.
+ */
+@Composable
+fun AddExternalStudentDialog(
+    onDismiss: () -> Unit,
+    onSave: (name: String, note: String, onResult: (String?) -> Unit) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var note by remember { mutableStateOf("") }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Uygulama dışı öğrenci", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    "cotx kullanmayan öğrencinle yaptığın dersleri takip etmek için ekle. Bu bilgileri yalnızca sen görürsün.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(ExternalStudent.MAX_NAME); error = null },
+                    label = { Text("Ad (ör. Ayşe Y.)") },
+                    singleLine = true,
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it.take(ExternalStudent.MAX_NOTE) },
+                    label = { Text("Not (isteğe bağlı)") },
+                    placeholder = { Text("Ör. 11. sınıf, YKS matematik") },
+                    supportingText = { Text("Telefon, adres gibi kişisel bilgi yazma.") },
+                    enabled = !saving,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && name.isNotBlank(),
+                onClick = {
+                    saving = true
+                    onSave(name, note) { result ->
+                        saving = false
+                        error = result
+                    }
+                }
+            ) { Text(if (saving) "Ekleniyor…" else "Ekle", fontWeight = FontWeight.Bold) }
+        },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Vazgeç") } }
+    )
 }
 
 @Composable
-private fun StudentOption(student: User, selected: Boolean, onClick: () -> Unit) {
+private fun StudentOption(name: String, photoUrl: String, subtitle: String, selected: Boolean, onClick: () -> Unit) {
     Surface(
         shape = RoundedCornerShape(12.dp),
         color = if (selected) PrimaryPurple.copy(alpha = 0.10f) else MaterialTheme.colorScheme.surface,
@@ -324,13 +462,13 @@ private fun StudentOption(student: User, selected: Boolean, onClick: () -> Unit)
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(10.dp)
         ) {
-            LessonAvatar(student.displayName, student.photoUrl, size = 36.dp)
+            LessonAvatar(name, photoUrl, size = 36.dp)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(student.displayName, fontWeight = FontWeight.SemiBold)
-                if (student.examType.isNotEmpty()) {
+                Text(name, fontWeight = FontWeight.SemiBold)
+                if (subtitle.isNotEmpty()) {
                     Text(
-                        ExamSubjectHelper.displayName(student.examType),
+                        subtitle,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
