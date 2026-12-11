@@ -1,5 +1,11 @@
 package com.cotx.app.ui.screens.schedule
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.outlined.AccessTime
+import com.cotx.app.ui.theme.appCardBorder
+import com.cotx.app.ui.theme.appCardColors
 import androidx.compose.material.icons.outlined.Payments
 import com.cotx.app.ui.screens.lesson.EmptyState
 import com.cotx.app.ui.theme.readableText
@@ -54,7 +60,7 @@ fun EarningsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Aylık Kazanç", fontWeight = FontWeight.Bold) },
+                title = { Text("Kazanç", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) { Icon(Icons.Default.ArrowBack, contentDescription = "Geri") }
                 }
@@ -79,76 +85,42 @@ fun EarningsScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        item {
-                            Card(
-                                shape = RoundedCornerShape(20.dp),
-                                colors = CardDefaults.cardColors(containerColor = PrimaryPurple)
-                            ) {
-                                Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                                    Text("Kazanç", color = Color.White.copy(alpha = 0.8f))
-                                    Text(
-                                        LessonStats.formatMoney(summary.earned),
-                                        style = MaterialTheme.typography.headlineLarge,
-                                        fontWeight = FontWeight.Black,
-                                        color = Color.White
-                                    )
-                                    Text(
-                                        "${summary.doneCount} ders · ${LessonStats.hoursText(summary.doneMinutes)}",
-                                        color = Color.White.copy(alpha = 0.9f)
-                                    )
-                                }
-                            }
-                        }
+                        item { MonthTotalCard(summary) }
                         if (summary.unmarkedCount > 0) {
-                            item {
-                                InfoCard(
-                                    color = SecondaryOrange,
-                                    title = "${summary.unmarkedCount} ders işaretlenmeyi bekliyor",
-                                    text = "Bu derslerin saati geçti ama \"yapıldı\" işaretlenmedi. İşaretlersen kazanca " +
-                                        "${LessonStats.formatMoney(summary.unmarkedFee)} eklenir.",
-                                    action = "Derslerime git",
-                                    onAction = onOpenLessons
-                                )
-                            }
+                            item { UnmarkedRow(summary.unmarkedCount, onOpenLessons) }
                         }
-                        if (summary.plannedCount > 0) {
-                            item {
-                                InfoCard(
-                                    color = AccentTeal,
-                                    title = "Bu ay ${summary.plannedCount} ders daha planlı",
-                                    text = "Hepsi yapılırsa ${LessonStats.formatMoney(summary.plannedFee)} daha eklenir.",
-                                    action = null,
-                                    onAction = {}
-                                )
-                            }
-                        }
-                        item { HistoryChart(history) }
+                        item { HistoryChart(history, selected = range.first) }
                         if (summary.byStudent.isNotEmpty()) {
-                            item { SectionTitle("Öğrencilere göre") }
-                            items(summary.byStudent.size) { i ->
-                                val s = summary.byStudent[i]
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(s.studentName.ifEmpty { "Öğrenci" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                    Text("${s.count} ders", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                    Spacer(Modifier.width(12.dp))
-                                    Text(LessonStats.formatMoney(s.fee), fontWeight = FontWeight.Bold)
+                            item {
+                                ListCard(title = "Öğrencilere göre") {
+                                    summary.byStudent.forEachIndexed { i, s ->
+                                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(s.studentName.ifEmpty { "Öğrenci" }, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                            Text("${s.count} ders · ", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                                            Text(LessonStats.formatMoney(s.fee), fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                         }
                         if (doneInMonth.isNotEmpty()) {
-                            item { SectionTitle("Yapılan dersler") }
-                            items(doneInMonth.size) { i ->
-                                val l = doneInMonth[i]
-                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text("${l.studentName} · ${l.subject}", fontWeight = FontWeight.SemiBold)
-                                        Text(
-                                            SimpleDateFormat("d MMMM EEEE, HH:mm", TR).format(l.startAt!!) + " · ${l.durationMinutes} dk",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                            item {
+                                ListCard(title = "Yapılan dersler") {
+                                    doneInMonth.forEachIndexed { i, l ->
+                                        if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                                        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("${l.studentName} · ${l.subject}", fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    SimpleDateFormat("d MMMM EEEE, HH:mm", TR).format(l.startAt!!) + " · ${l.durationMinutes} dk",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            Text(LessonStats.formatMoney(l.fee), fontWeight = FontWeight.Bold)
+                                        }
                                     }
-                                    Text(LessonStats.formatMoney(l.fee), fontWeight = FontWeight.Bold)
                                 }
                             }
                         } else if (summary.unmarkedCount == 0) {
@@ -175,44 +147,173 @@ fun EarningsScreen(
     }
 }
 
+/** Ayın toplamı: büyük rakam, yapılan / işaret bekleyen / planlı dağılımı ve ay sonu öngörüsü */
 @Composable
-private fun InfoCard(color: Color, title: String, text: String, action: String?, onAction: () -> Unit) {
+private fun MonthTotalCard(summary: LessonStats.MonthSummary) {
+    val total = (summary.earned + summary.unmarkedFee + summary.plannedFee).coerceAtLeast(1)
+    val doneColor = PrimaryPurple
+    val unmarkedColor = SecondaryOrange
+    val plannedColor = PrimaryPurple.copy(alpha = 0.25f)
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
+        shape = RoundedCornerShape(20.dp),
+        colors = appCardColors(),
+        border = appCardBorder()
     ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, color = readableText(color))
-            Spacer(Modifier.height(4.dp))
-            Text(text, style = MaterialTheme.typography.bodyMedium)
-            if (action != null) {
-                TextButton(onClick = onAction, contentPadding = PaddingValues(0.dp)) { Text(action, color = readableText(color), fontWeight = FontWeight.SemiBold) }
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column {
+                Text("Kazanılan", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(LessonStats.formatMoney(summary.earned), style = MaterialTheme.typography.displaySmall)
+                Text(
+                    "${summary.doneCount} ders · ${LessonStats.hoursText(summary.doneMinutes)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (summary.unmarkedFee > 0 || summary.plannedFee > 0) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                ) {
+                    listOf(summary.earned to doneColor, summary.unmarkedFee to unmarkedColor, summary.plannedFee to plannedColor)
+                        .filter { it.first > 0 }
+                        .forEach { (amount, color) ->
+                            Box(Modifier.fillMaxHeight().weight(amount.toFloat() / total).background(color))
+                        }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LegendRow(doneColor, "Yapıldı", summary.earned)
+                    if (summary.unmarkedFee > 0) LegendRow(unmarkedColor, "İşaret bekliyor", summary.unmarkedFee)
+                    if (summary.plannedFee > 0) LegendRow(plannedColor, "Planlı ${summary.plannedCount} ders", summary.plannedFee)
+                }
+                Text(
+                    "Hepsi yapılırsa ay sonunda ${LessonStats.formatMoney(summary.earned + summary.unmarkedFee + summary.plannedFee)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
 }
 
-/** Son 6 ayın kazancı, yatay çubuklarla */
 @Composable
-private fun HistoryChart(history: List<Pair<Date, Int>>) {
+private fun LegendRow(color: Color, label: String, amount: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(RoundedCornerShape(3.dp)).background(color))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(LessonStats.formatMoney(amount), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UnmarkedRow(count: Int, onClick: () -> Unit) {
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = SecondaryOrange.copy(alpha = 0.12f))
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.AccessTime, contentDescription = null, tint = readableText(SecondaryOrange))
+            Spacer(Modifier.width(10.dp))
+            Text("$count dersi işaretle", fontWeight = FontWeight.Bold, color = readableText(SecondaryOrange), modifier = Modifier.weight(1f))
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = readableText(SecondaryOrange))
+        }
+    }
+}
+
+@Composable
+private fun ListCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = appCardColors(),
+        border = appCardBorder()
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Spacer(Modifier.height(4.dp))
+            content()
+        }
+    }
+}
+
+/** Son 6 ayın kazancı, dikey sütunlarla; seçili ay koyu, değeri üstünde */
+@Composable
+private fun HistoryChart(history: List<Pair<Date, Int>>, selected: Date) {
     val max = history.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SectionTitle("Son 6 ay")
-        history.reversed().forEach { (month, amount) ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(SimpleDateFormat("MMM yy", TR).format(month), modifier = Modifier.width(64.dp),
-                    style = MaterialTheme.typography.bodySmall)
-                Box(Modifier.weight(1f).height(14.dp)) {
-                    Box(
-                        Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(if (amount == 0) 0.01f else amount.toFloat() / max)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(PrimaryPurple.copy(alpha = if (amount == 0) 0.2f else 0.8f))
-                    )
+    val monthFmt = SimpleDateFormat("MMM", TR)
+    val keyFmt = SimpleDateFormat("yyyy-MM", TR)
+    val selectedKey = keyFmt.format(selected)
+    val description = "Son 6 ayın kazancı: " + history.joinToString(", ") { (m, a) ->
+        SimpleDateFormat("MMMM", TR).format(m) + " " + LessonStats.formatMoney(a)
+    }
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = appCardColors(),
+        border = appCardBorder()
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Text("Son 6 ay", style = MaterialTheme.typography.titleSmall)
+            val empty = history.all { it.second == 0 }
+            if (empty) {
+                Text(
+                    "Yapıldı işaretlediğin dersler oldukça aylık kazancın burada sütunlarla görünür.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.Bottom,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (empty) 40.dp else 170.dp)
+                    .semantics { contentDescription = description }
+            ) {
+                history.forEach { (month, amount) ->
+                    val isSelected = keyFmt.format(month) == selectedKey
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Bottom,
+                        modifier = Modifier.weight(1f).fillMaxHeight()
+                    ) {
+                        if (isSelected && amount > 0) {
+                            Text(
+                                LessonStats.formatMoney(amount).removeSuffix(" ₺"),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = readableText(PrimaryPurple),
+                                maxLines = 1
+                            )
+                            Spacer(Modifier.height(4.dp))
+                        }
+                        val fraction = if (amount == 0) 0f else amount.toFloat() / max
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .height(if (amount == 0) 4.dp else (120 * fraction).coerceAtLeast(6f).dp)
+                                .clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                .background(
+                                    when {
+                                        amount == 0 -> MaterialTheme.colorScheme.outlineVariant
+                                        isSelected -> PrimaryPurple
+                                        else -> PrimaryPurple.copy(alpha = 0.3f)
+                                    }
+                                )
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            monthFmt.format(month).replaceFirstChar { it.titlecase(TR) },
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-                Text(LessonStats.formatMoney(amount), modifier = Modifier.width(88.dp).padding(start = 8.dp),
-                    style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
             }
         }
     }
