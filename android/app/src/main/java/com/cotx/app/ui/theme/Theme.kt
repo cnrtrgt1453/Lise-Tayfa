@@ -56,6 +56,11 @@ fun readableText(accent: Color): Color {
         SecondaryOrange -> WarningTextLight
         AccentTeal -> SuccessTextLight
         PrimaryPurple -> PrimaryTextLight
+        TagMatematik -> Color(0xFF1D4ED8)
+        TagFizik -> Color(0xFF6D28D9)
+        TagKimya -> Color(0xFFBE185D)
+        TagBiyoloji -> Color(0xFF047857)
+        TagTurkce -> Color(0xFFB45309)
         else -> accent
     }
 }

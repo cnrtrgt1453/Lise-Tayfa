@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.feed
 
+import com.cotx.app.ui.theme.readableText
 import com.cotx.app.ui.theme.appCardColors
 import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.material.icons.outlined.HelpOutline
@@ -463,7 +464,12 @@ fun QuestionCard(
         border = appCardBorder()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Header: Author Avatar & Name & Follow Button & Subject Badge
+            val isHelp = question.mode == "Yardım İstiyorum"
+            val modeColor = if (isHelp) SecondaryOrange else AccentTeal
+            val isOwn = question.authorId == currentUserId
+            var showDeleteDialog by remember { mutableStateOf(false) }
+
+            // Üst satır: avatar, ad (tam genişlik), ders · tarih; sağda Takip et ve ⋮
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
@@ -477,7 +483,7 @@ fun QuestionCard(
                     if (question.authorPhotoUrl.isNotEmpty()) {
                         AsyncImage(
                             model = com.cotx.app.util.ImageModelResolver.resolve(question.authorPhotoUrl),
-                            contentDescription = "Avatar",
+                            contentDescription = null,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape),
@@ -488,12 +494,12 @@ fun QuestionCard(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(CircleShape)
-                                .background(PrimaryPurpleLight),
+                                .background(PrimaryPurple.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = question.authorName.take(1).uppercase(),
-                                color = Color.White,
+                                color = readableText(PrimaryPurple),
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -502,129 +508,123 @@ fun QuestionCard(
                     Spacer(modifier = Modifier.width(10.dp))
 
                     Column {
+                        Text(
+                            text = question.authorName.ifEmpty { "Öğrenci" },
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = question.authorName.ifEmpty { "Öğrenci" },
-                                style = MaterialTheme.typography.titleSmall,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false)
+                                text = question.subject,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    color = readableText(getSubjectColor(question.subject)),
+                                    fontWeight = FontWeight.Bold
+                                )
                             )
-                            if (question.authorId.isNotEmpty() && question.authorId != currentUserId) {
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (isFollowingAuthor) MaterialTheme.colorScheme.surfaceVariant else PrimaryPurple.copy(alpha = 0.15f),
-                                    modifier = Modifier.clickable { onFollowToggleClick() }
-                                ) {
-                                    Text(
-                                        text = if (isFollowingAuthor) "Takipte" else "+ Takip Et",
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            color = if (isFollowingAuthor) MaterialTheme.colorScheme.onSurfaceVariant else PrimaryPurple,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
+                            question.createdAt?.let { date ->
+                                Text(
+                                    text = " · " + formatQuestionDate(date),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
+                    }
+                }
+
+                if (question.authorId.isNotEmpty() && !isOwn) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isFollowingAuthor) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.surface,
+                        border = if (isFollowingAuthor) null else androidx.compose.foundation.BorderStroke(1.5.dp, PrimaryPurple.copy(alpha = 0.35f)),
+                        modifier = Modifier.clickable { onFollowToggleClick() }
+                    ) {
                         Text(
-                            text = question.subject,
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                color = getSubjectColor(question.subject),
+                            text = if (isFollowingAuthor) "Takipte" else "Takip et",
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = if (isFollowingAuthor) MaterialTheme.colorScheme.onSurfaceVariant else readableText(PrimaryPurple),
                                 fontWeight = FontWeight.Bold
-                            )
+                            ),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
 
-                // Mode Badge & Optional Delete/Report Menu
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = if (question.mode == "Yardım İstiyorum") SecondaryOrange.copy(alpha = 0.15f) else AccentTeal.copy(alpha = 0.15f)
-                    ) {
-                        Text(
-                            text = question.mode,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (question.mode == "Yardım İstiyorum") SecondaryOrange else AccentTeal,
-                                fontWeight = FontWeight.Bold
+                val canReport = !isOwn && onReportQuestionClick != null
+                val canDelete = isOwn && onDeleteQuestionClick != null
+                if (canReport || canDelete) {
+                    Box {
+                        IconButton(
+                            onClick = { showOptionsMenu = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Seçenekler",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        )
-                    }
-
-                    if (question.authorId != currentUserId && onReportQuestionClick != null) {
-                        Box {
-                            IconButton(
-                                onClick = { showOptionsMenu = true },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Seçenekler",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = showOptionsMenu,
-                                onDismissRequest = { showOptionsMenu = false }
-                            ) {
+                        }
+                        DropdownMenu(
+                            expanded = showOptionsMenu,
+                            onDismissRequest = { showOptionsMenu = false }
+                        ) {
+                            if (canReport) {
                                 DropdownMenuItem(
                                     text = { Text("İçeriği bildir", color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showOptionsMenu = false
-                                        onReportQuestionClick()
+                                        onReportQuestionClick?.invoke()
+                                    }
+                                )
+                            }
+                            if (canDelete) {
+                                DropdownMenuItem(
+                                    text = { Text("Soruyu sil", color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = {
+                                        showOptionsMenu = false
+                                        showDeleteDialog = true
                                     }
                                 )
                             }
                         }
                     }
+                }
+            }
 
-                    if (question.authorId == currentUserId && onDeleteQuestionClick != null) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        var showDeleteDialog by remember { mutableStateOf(false) }
-
-                        IconButton(
-                            onClick = { showDeleteDialog = true },
-                            modifier = Modifier.size(32.dp)
+            if (showDeleteDialog && onDeleteQuestionClick != null) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteDialog = false },
+                    title = { Text("Soruyu sil", fontWeight = FontWeight.Bold) },
+                    text = { Text("Bu soruyu silmek istediğine emin misin? Bu işlem geri alınamaz.") },
+                    confirmButton = {
+                        Button(
+                            onClick = {
+                                showDeleteDialog = false
+                                onDeleteQuestionClick()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Soruyu Sil",
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            Text("Sil", fontWeight = FontWeight.Bold)
                         }
-
-                        if (showDeleteDialog) {
-                            AlertDialog(
-                                onDismissRequest = { showDeleteDialog = false },
-                                title = { Text("Soruyu sil", fontWeight = FontWeight.Bold) },
-                                text = { Text("Bu soruyu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.") },
-                                confirmButton = {
-                                    Button(
-                                        onClick = {
-                                            showDeleteDialog = false
-                                            onDeleteQuestionClick()
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                                    ) {
-                                        Text("Sil", fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { showDeleteDialog = false }) {
-                                        Text("Vazgeç")
-                                    }
-                                }
-                            )
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteDialog = false }) {
+                            Text("Vazgeç")
                         }
                     }
-                }
+                )
+            }
+
+            // Fotoğraf yoksa tür etiketi başlığın üstünde; varsa fotoğrafın köşesinde
+            if (question.imageUrl.isEmpty() && question.mode.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                ModeTag(question.mode, modeColor)
             }
 
             val displayTitle = question.displayTitle
@@ -671,74 +671,100 @@ fun QuestionCard(
                     }
                 }
 
-                AsyncImage(
-                    model = imageModel,
-                    contentDescription = "Soru Görseli",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 280.dp)
-                        .clip(RoundedCornerShape(12.dp)),
-                    contentScale = ContentScale.Crop
-                )
+                Box {
+                    AsyncImage(
+                        model = imageModel,
+                        contentDescription = "Soru görseli",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                    if (question.mode.isNotEmpty()) {
+                        ModeTag(question.mode, modeColor, onImage = true, modifier = Modifier.padding(10.dp))
+                    }
+                }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Footer: Likes, Date & Comments count
+            // Alt satır: beğeni ve çözüm sayısı solda, "Çözüm yaz" sağda
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val displayLikeCount = if (question.likedBy.isNotEmpty()) question.likedBy.size else question.likeCount
                 Row(
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { onLikeClick() }
+                        .padding(horizontal = 6.dp, vertical = 10.dp)
                 ) {
                     Icon(
                         imageVector = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                        contentDescription = "Beğen",
-                        tint = if (isLiked) Color.Red else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable { onLikeClick() }
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    val displayLikeCount = if (question.likedBy.isNotEmpty()) question.likedBy.size else question.likeCount
-                    Text(
-                        text = "$displayLikeCount",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = onLikesListClick != null) {
-                                onLikesListClick?.invoke()
-                            }
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                        contentDescription = if (isLiked) "Beğeniyi geri al" else "Beğen",
+                        tint = if (isLiked) Color(0xFFE11D48) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-
-                question.createdAt?.let { date ->
-                    val dateStr = formatQuestionDate(date)
-                    Text(
-                        text = "📅 $dateStr",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)
-                        )
-                    )
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.ChatBubbleOutline,
-                        contentDescription = "Çözümler",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "${question.commentCount} Çözüm",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Text(
+                    text = "$displayLikeCount",
+                    style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = onLikesListClick != null) {
+                            onLikesListClick?.invoke()
+                        }
+                        .padding(horizontal = 4.dp, vertical = 10.dp)
+                )
+                Spacer(modifier = Modifier.width(12.dp))
+                Icon(
+                    imageVector = Icons.Default.ChatBubbleOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "${question.commentCount} çözüm",
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Spacer(modifier = Modifier.weight(1f))
+                FilledTonalButton(
+                    onClick = onCardClick,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = PrimaryPurple.copy(alpha = 0.12f),
+                        contentColor = readableText(PrimaryPurple)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp),
+                    modifier = Modifier.height(36.dp)
+                ) {
+                    Text("Çözüm yaz", style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
+    }
+}
+
+/** Soru türü etiketi ("Yardım İstiyorum" / "Taktik ..."); fotoğraf üstündeyse opak zeminli */
+@Composable
+private fun ModeTag(mode: String, color: Color, onImage: Boolean = false, modifier: Modifier = Modifier) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = if (onImage) MaterialTheme.colorScheme.surface else color.copy(alpha = 0.14f),
+        modifier = modifier
+    ) {
+        Text(
+            text = mode,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.labelMedium.copy(
+                color = readableText(color),
+                fontWeight = FontWeight.Bold
+            )
+        )
     }
 }
 
