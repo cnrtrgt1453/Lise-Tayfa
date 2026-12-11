@@ -13,12 +13,26 @@ service cloud.firestore {
     // ORTAK: Onaylanmamış öğretmen kontrolü
     // Öğretmen rolünü seçip henüz yönetici onayı almamış kullanıcılar soru/yorum yazamaz ve
     // mesaj gönderemez (özellikle reşit olmayan öğrencilerle iletişimi önlemek için).
-    // Rolü olmayan (eski sürüm) ve öğrenci hesapları etkilenmez. Profil belgesi yoksa engellenmez.
+    // Rolü olmayan (eski sürüm) ve öğrenci hesapları etkilenmez.
+    // Profil belgesi YOKSA da engellenir: aksi halde onaysız öğretmen profilini silip
+    // kısıtlamasız yazabilirdi.
     function isUnverifiedTeacher() {
       let path = /databases/$(database)/documents/users/$(request.auth.uid);
-      return exists(path)
-        && get(path).data.get('role', '') == 'teacher'
-        && get(path).data.get('teacherVerified', false) != true;
+      return !exists(path)
+        || (get(path).data.get('role', '') == 'teacher'
+            && get(path).data.get('teacherVerified', false) != true);
+    }
+    function hasProfile() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+    // Rol kilidi: öğretmen hesabı profilini silerken rolü role_locks/{uid} belgesine yazılır.
+    // Böylece profili silip öğrenci olarak yeniden açarak öğretmen kısıtlamalarından kaçılamaz.
+    function roleLockPath(uid) {
+      return /databases/$(database)/documents/role_locks/$(uid);
+    }
+    function lockedRoleOk(uid, role) {
+      return !exists(roleLockPath(uid)) || get(roleLockPath(uid)).data.role == role;
     }
 
     // ORTAK: Rol yardımcıları (özel ders)
@@ -36,6 +50,16 @@ service cloud.firestore {
         && get(p).data.get('role', '') == 'teacher'
         && get(p).data.get('teacherVerified', false) == true;
     }
+    // Sohbet odası kimliği tam olarak iki farklı UID'nin SIRALI birleşimi olmalı ("uidA_uidB", uidA < uidB)
+    // ve isteği yapan bu iki kişiden biri olmalı. Aksi halde "T_T_V" gibi bir kimlikle otherInRoom()
+    // isteği yapanın kendisini döndürür ve iletişim izni kontrolü atlatılır.
+    function validRoom(roomId) {
+      let ids = roomId.split('_');
+      return request.auth != null
+        && ids.size() == 2
+        && ids[0] < ids[1]
+        && request.auth.uid in ids;
+    }
     // Sohbet odası "uidA_uidB": isteği yapanın dışındaki katılımcı
     function otherInRoom(roomId) {
       let ids = roomId.split('_');
@@ -45,9 +69,9 @@ service cloud.firestore {
     // (lesson_contacts/{roomId}: teklif kabulü, ilana başvuru ya da öğrencinin ilk mesajı) yazabilir.
     // Reşit olmayan öğrencilerin istemedikleri mesajları almasını önler.
     function teacherContactOk(roomId) {
-      return roleOf(request.auth.uid) != 'teacher'
+      return validRoom(roomId) && (roleOf(request.auth.uid) != 'teacher'
         || roleOf(otherInRoom(roomId)) == 'teacher'
-        || exists(/databases/$(database)/documents/lesson_contacts/$(roomId));
+        || exists(/databases/$(database)/documents/lesson_contacts/$(roomId)));
     }
 
     // ORTAK: Profil fotoğrafı alanlarının üst sınırı.
@@ -209,7 +233,8 @@ service cloud.firestore {
       function validRoleChange() {
         return !changedKeys().hasAny(['role'])
           || (resource.data.get('role', '') == ''
-              && request.resource.data.role in ['student', 'teacher']);
+              && request.resource.data.role in ['student', 'teacher']
+              && lockedRoleOk(userId, request.resource.data.role));
       }
 
       // Öğretmen profil alanlarının boyut sınırları
@@ -282,6 +307,7 @@ service cloud.firestore {
           && d.get('followers', []).size() == 0
           && d.get('badges', []).toSet().difference(['Yeni Tayfa', 'Google Tayfası'].toSet()).size() == 0
           && d.get('role', '') in ['', 'student', 'teacher']
+          && (d.get('role', '') == '' || lockedRoleOk(userId, d.get('role', '')))
           && d.get('teacherVerified', false) == false
           && d.get('teacherVerifiedAt', null) == null
           && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId']);
@@ -326,7 +352,10 @@ service cloud.firestore {
       allow read: if request.auth != null;
       allow create: if request.auth != null && request.auth.uid == userId
                     && validNewProfile();
-      allow delete: if request.auth != null && request.auth.uid == userId;
+      // Öğretmen profili ancak aynı batch'te rol kilidi (role_locks/{uid}, role: 'teacher') yazılarak silinebilir
+      allow delete: if request.auth != null && request.auth.uid == userId
+                    && (resource.data.get('role', '') != 'teacher'
+                        || getAfter(roleLockPath(userId)).data.get('role', '') == 'teacher');
 
       // Kendi profilini düzenleyebilir VEYA başka bir kullanıcı yalnızca kendi UID'sini
       // takipçi/takip listelerine ekleyip çıkarabilir (takip et / bırak / engelle)
@@ -379,7 +408,7 @@ service cloud.firestore {
         allow read, delete: if request.auth != null && request.auth.uid == userId;
         allow create, update: if request.auth != null && (
           request.auth.uid == userId ||
-          (request.auth.uid in roomId.split('_')
+          (validRoom(roomId)
             && userId in roomId.split('_')
             && !isUnverifiedTeacher()
             && teacherContactOk(roomId)
@@ -392,7 +421,7 @@ service cloud.firestore {
     // 3. BİLDİRİMLER (notifications)
     match /notifications/{notificationId} {
       // Kullanıcı yalnızca KENDİ adına, başka bir kullanıcıya bildirim oluşturabilir
-      allow create: if request.auth != null
+      allow create: if hasProfile()
                     && request.resource.data.senderId == request.auth.uid
                     && request.resource.data.userId is string
                     && request.resource.data.userId != request.auth.uid
@@ -438,6 +467,7 @@ service cloud.firestore {
       }
       allow read: if isParticipant();
       allow create: if isParticipant()
+                    && validRoom(roomId)
                     && !isUnverifiedTeacher()
                     && teacherContactOk(roomId)
                     && request.resource.data.senderId == request.auth.uid
@@ -608,8 +638,8 @@ service cloud.firestore {
       // Öğretmen, kendisine izin açmış öğrencileri listeleyebilir (ders planlama)
       allow list: if request.auth != null && resource.data.teacherId == request.auth.uid;
       allow create: if request.auth != null
-                    && roomId.split('_').size() == 2
-                    && request.auth.uid in roomId.split('_')
+                    && validRoom(roomId)
+                    && hasProfile()
                     && roleOf(request.auth.uid) != 'teacher'
                     && request.resource.data.studentId == request.auth.uid
                     && request.resource.data.teacherId == otherInRoom(roomId)
@@ -745,6 +775,18 @@ service cloud.firestore {
                             && request.resource.data.slots.size() <= 150
                             && request.resource.data.updatedAt == request.time;
       allow delete: if request.auth != null && request.auth.uid == teacherId;
+    }
+
+    // 13. ROL KİLİDİ (role_locks)
+    // Profilini silen kullanıcının rolü burada kalır (yalnızca rol; başka kişisel veri yok).
+    // Yalnızca sahibi, mevcut profilindeki rolle aynı değeri yazabilir; silinemez, değiştirilemez.
+    match /role_locks/{uid} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null && request.auth.uid == uid
+                    && request.resource.data.keys().hasOnly(['role'])
+                    && request.resource.data.role in ['student', 'teacher']
+                    && get(/databases/$(database)/documents/users/$(uid)).data.get('role', '') == request.resource.data.role;
+      allow update, delete: if false;
     }
 
     // 7. YÖNETİCİLER (admins)

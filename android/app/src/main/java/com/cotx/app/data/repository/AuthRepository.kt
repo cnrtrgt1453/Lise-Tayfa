@@ -322,7 +322,19 @@ class AuthRepository(
     }
 
     suspend fun deleteUserAccount(uid: String): Result<Unit> = runCatching {
-        firestore.collection("users").document(uid).delete().await()
+        val userRef = firestore.collection("users").document(uid)
+        val role = userRef.get().await().getString("role").orEmpty()
+        val batch = firestore.batch()
+        // Öğretmen profili, rolü role_locks/{uid} belgesine kilitlenerek silinir (firestore.rules):
+        // profili silip öğrenci olarak yeniden açarak öğretmen kısıtlamalarından kaçılamaz.
+        if (role == User.ROLE_TEACHER) {
+            val lockRef = firestore.collection("role_locks").document(uid)
+            if (!lockRef.get().await().exists()) {
+                batch.set(lockRef, mapOf("role" to role))
+            }
+        }
+        batch.delete(userRef)
+        batch.commit().await()
         val firebaseUser = auth.currentUser
         firebaseUser?.delete()?.await()
         auth.signOut()
