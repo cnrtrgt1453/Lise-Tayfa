@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.lesson
 
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.History
 import com.cotx.app.ui.theme.readableText
 import android.widget.Toast
 import androidx.compose.foundation.clickable
@@ -148,7 +150,11 @@ fun MyLessonsScreen(
                 when {
                     isLoading -> CircularProgressIndicator(color = PrimaryPurple, modifier = Modifier.align(Alignment.Center))
                     loadError != null -> CenteredInfo(loadError!!)
-                    shown.isEmpty() -> CenteredInfo(emptyText(selectedTab, isTeacher))
+                    shown.isEmpty() -> EmptyState(
+                        text = emptyText(selectedTab, isTeacher),
+                        icon = if (selectedTab == 2) Icons.Outlined.History else Icons.Outlined.EventAvailable,
+                        // Öğretmende sağ alttaki "Ders Planla" butonu zaten var; ikinci buton gereksiz
+                    )
                     else -> LazyColumn(
                         contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -276,16 +276,22 @@ fun MessagesMainScreen(
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                                 Text(
-                                    text = "Henüz özel mesajınız yok",
+                                    text = "Henüz mesajın yok",
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
-                                    text = "Öğrencilerin profil sayfasına giderek 'Mesaj Gönder' butonuna basabilir ve birebir özel sohbet başlatabilirsiniz.",
+                                    text = "Birinin profilinde \"Mesaj Gönder\"e basarak birebir sohbet başlatabilirsin.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
                                 )
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = onNavigateToExplore,
+                                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) { Text("Keşfet'e git", fontWeight = FontWeight.SemiBold) }
                             }
                         }
                     } else {

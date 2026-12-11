@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.lesson
 
+import androidx.compose.material.icons.outlined.FilterAltOff
+import androidx.compose.material.icons.outlined.Inbox
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -91,9 +93,12 @@ fun TeacherRequestsScreen(
                     CircularProgressIndicator(color = PrimaryPurple)
                 }
                 loadError != null -> CenteredInfo(loadError!!)
-                requests.isEmpty() -> CenteredInfo(
-                    if (allRequests.isEmpty()) "Şu an açık talep yok. Öğrenciler talep açtıkça burada görünecek."
-                    else "Bu filtrelere uyan talep yok."
+                requests.isEmpty() -> EmptyState(
+                    text = if (allRequests.isEmpty()) "Şu an açık talep yok. Öğrenciler talep açtıkça burada görünecek."
+                    else "Bu filtrelere uyan talep yok.",
+                    icon = if (allRequests.isEmpty()) Icons.Outlined.Inbox else Icons.Outlined.FilterAltOff,
+                    actionLabel = if (allRequests.isEmpty()) null else "Filtreleri temizle",
+                    onAction = { selectedExam = TeacherFilter.ALL; selectedSubject = TeacherFilter.ALL }
                 )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(16.dp),

@@ -1,5 +1,10 @@
 package com.cotx.app.ui.screens.teacher
 
+import androidx.compose.material.icons.outlined.EditNote
+import androidx.compose.material.icons.outlined.Campaign
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.FilterAltOff
+import com.cotx.app.ui.screens.lesson.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -77,6 +82,11 @@ fun TeacherExploreScreen(
     var selectedExam by rememberSaveable { mutableStateOf(TeacherFilter.defaultExam(viewer?.examType)) }
     var selectedSubject by rememberSaveable { mutableStateOf(TeacherFilter.ALL) }
     var query by rememberSaveable { mutableStateOf("") }
+    val clearFilters: () -> Unit = {
+        selectedExam = TeacherFilter.ALL
+        selectedSubject = TeacherFilter.ALL
+        query = ""
+    }
 
     // Talep ya da başvuru ekranından dönünce listeler tazelensin
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -208,9 +218,12 @@ fun TeacherExploreScreen(
                     CircularProgressIndicator(color = PrimaryPurple)
                 }
                 loadError != null -> CenteredMessage(loadError!!)
-                selectedTab == 0 -> if (teachers.isEmpty()) CenteredMessage(
-                    if (allTeachers.isEmpty()) "Henüz onaylı öğretmen yok. Yakında burada olacaklar!"
-                    else "Bu filtrelere uyan öğretmen bulunamadı. Filtreleri değiştirmeyi dene."
+                selectedTab == 0 -> if (teachers.isEmpty()) EmptyState(
+                    text = if (allTeachers.isEmpty()) "Henüz onaylı öğretmen yok. Yakında burada olacaklar!"
+                    else "Bu filtrelere uyan öğretmen bulunamadı.",
+                    icon = if (allTeachers.isEmpty()) Icons.Outlined.School else Icons.Outlined.FilterAltOff,
+                    actionLabel = if (allTeachers.isEmpty()) null else "Filtreleri temizle",
+                    onAction = clearFilters
                 ) else LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -221,9 +234,12 @@ fun TeacherExploreScreen(
                         TeacherCard(teacher = teacher, onClick = { onNavigateToProfile(teacher.uid) })
                     }
                 }
-                selectedTab == 1 -> if (listings.isEmpty()) CenteredMessage(
-                    if (allListings.isEmpty()) "Henüz öğretmen ilanı yok. Kendi talebini açarak öğretmenlerden teklif alabilirsin."
-                    else "Bu filtrelere uyan ilan bulunamadı."
+                selectedTab == 1 -> if (listings.isEmpty()) EmptyState(
+                    text = if (allListings.isEmpty()) "Henüz öğretmen ilanı yok. Kendi talebini açarak öğretmenlerden teklif alabilirsin."
+                    else "Bu filtrelere uyan ilan bulunamadı.",
+                    icon = if (allListings.isEmpty()) Icons.Outlined.Campaign else Icons.Outlined.FilterAltOff,
+                    actionLabel = if (allListings.isEmpty()) "Talep aç" else "Filtreleri temizle",
+                    onAction = if (allListings.isEmpty()) onCreateRequest else clearFilters
                 ) else LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -234,8 +250,11 @@ fun TeacherExploreScreen(
                         ListingCard(listing = listing, onClick = { onOpenListing(listing.id) })
                     }
                 }
-                else -> if (myRequests.isEmpty()) CenteredMessage(
-                    "Henüz talebin yok. \"Talep Aç\" ile hangi derste yardım istediğini yaz; onaylı öğretmenler sana teklif göndersin."
+                else -> if (myRequests.isEmpty()) EmptyState(
+                    text = "Henüz talebin yok. Hangi derste yardım istediğini yaz; onaylı öğretmenler sana teklif göndersin.",
+                    icon = Icons.Outlined.EditNote,
+                    actionLabel = "Talep aç",
+                    onAction = onCreateRequest
                 ) else LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

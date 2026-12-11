@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.feed
 
+import androidx.compose.material.icons.outlined.HelpOutline
+import com.cotx.app.ui.screens.lesson.EmptyState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -351,18 +353,16 @@ fun FeedScreen(
                                         ) {
                                             Icon(Icons.Default.Explore, contentDescription = null)
                                             Spacer(modifier = Modifier.width(8.dp))
-                                            Text("Keşfet'e Git", fontWeight = FontWeight.Bold)
+                                            Text("Keşfet'e git", fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 } else {
-                                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                                        Text(
-                                            text = "Henüz bu kategoride soru paylaşılmadı.\nİlk soruyu sen sor!",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center
-                                        )
-                                    }
+                                    EmptyState(
+                                        text = "Bu kategoride henüz soru paylaşılmadı. İlk soruyu sen sor!",
+                                        icon = Icons.Outlined.HelpOutline,
+                                        actionLabel = "Soru sor",
+                                        onAction = onNavigateToAddQuestion
+                                    )
                                 }
                             }
                         }

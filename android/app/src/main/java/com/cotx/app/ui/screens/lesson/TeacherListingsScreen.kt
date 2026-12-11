@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.lesson
 
+import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -78,8 +79,11 @@ fun TeacherListingsScreen(
             when {
                 isLoading -> CircularProgressIndicator(color = PrimaryPurple, modifier = Modifier.align(Alignment.Center))
                 loadError != null -> CenteredInfo(loadError!!)
-                listings.isEmpty() -> CenteredInfo(
-                    "Henüz ilanın yok. \"Yeni İlan\" ile verdiğin dersleri, ücretini ve ders şeklini paylaş; öğrenciler başvursun."
+                listings.isEmpty() -> EmptyState(
+                    text = "Henüz ilanın yok. Verdiğin dersleri, ücretini ve ders şeklini paylaş; öğrenciler başvursun.",
+                    icon = Icons.Outlined.Campaign,
+                    actionLabel = "İlan aç",
+                    onAction = onCreateListing
                 )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),

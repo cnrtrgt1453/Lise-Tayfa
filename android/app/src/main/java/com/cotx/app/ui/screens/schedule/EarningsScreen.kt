@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.schedule
 
+import androidx.compose.material.icons.outlined.Payments
+import com.cotx.app.ui.screens.lesson.EmptyState
 import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -150,7 +152,14 @@ fun EarningsScreen(
                                 }
                             }
                         } else if (summary.unmarkedCount == 0) {
-                            item { CenteredInfo("Bu ay yapıldı olarak işaretlenmiş ders yok.") }
+                            item {
+                                EmptyState(
+                                    text = "Bu ay yapıldı olarak işaretlenmiş ders yok.",
+                                    icon = Icons.Outlined.Payments,
+                                    actionLabel = "Derslerime git",
+                                    onAction = onOpenLessons
+                                )
+                            }
                         }
                         item {
                             Text(

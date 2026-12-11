@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.schedule
 
+import androidx.compose.material.icons.outlined.Groups
+import com.cotx.app.ui.screens.lesson.EmptyState
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -102,9 +104,12 @@ fun TeacherStudentsScreen(
             when {
                 lessonsLoading || contactsLoading -> CircularProgressIndicator(color = PrimaryPurple, modifier = Modifier.align(Alignment.Center))
                 error != null -> CenteredInfo(error)
-                rows.isEmpty() -> CenteredInfo(
-                    "Henüz öğrencin yok. Bir öğrenci teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür. " +
-                        "Uygulama dışındaki öğrencilerini \"Öğrenci Ekle\" ile ekleyip derslerini takip edebilirsin."
+                rows.isEmpty() -> EmptyState(
+                    text = "Henüz öğrencin yok. Bir öğrenci teklifini kabul ettiğinde, ilanına başvurduğunda ya da sana mesaj yazdığında burada görünür. " +
+                        "Uygulama dışındaki öğrencilerini de ekleyip derslerini takip edebilirsin.",
+                    icon = Icons.Outlined.Groups,
+                    actionLabel = "Öğrenci ekle",
+                    onAction = { showAdd = true }
                 )
                 else -> LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),

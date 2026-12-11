@@ -3,6 +3,8 @@ package com.cotx.app.ui.screens.lesson
 import com.cotx.app.ui.theme.readableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Inbox
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -103,8 +105,49 @@ fun CenteredInfo(text: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Yatay kaydırılan tek seçimli çip satırı */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Boş liste durumu: yumuşak zeminli simge, açıklama ve isteğe bağlı bir sonraki adım butonu.
+ * Kullanıcıya yalnızca "yok" demek yerine ne yapabileceğini gösterir.
+ */
+@Composable
+fun EmptyState(
+    text: String,
+    icon: ImageVector = Icons.Outlined.Inbox,
+    modifier: Modifier = Modifier,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(CircleShape)
+                .background(PrimaryPurple.copy(alpha = 0.10f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, contentDescription = null, tint = PrimaryPurple, modifier = Modifier.size(34.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text,
+            textAlign = TextAlign.Center,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(20.dp))
+            Button(
+                onClick = onAction,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)
+            ) { Text(actionLabel, fontWeight = FontWeight.SemiBold) }
+        }
+    }
+}
+
 /** Seçili chip: dolu mor zemin, beyaz yazı ve tik; seçili olmayandan bir bakışta ayrılır. */
 @Composable
 private fun selectedChipColors() = FilterChipDefaults.filterChipColors(
@@ -118,6 +161,8 @@ private fun SelectedCheck() {
     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
 }
 
+/** Yatay kaydırılan tek seçimli çip satırı */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SingleChipRow(
     options: List<String>,
