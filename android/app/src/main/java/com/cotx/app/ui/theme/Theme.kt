@@ -51,7 +51,8 @@ private val LightColorScheme = lightColorScheme(
 @Composable
 @ReadOnlyComposable
 fun readableText(accent: Color): Color {
-    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) return accent
+    // Koyu temada mor yazı koyu zeminde zayıf kalır (~3:1); açık mor kullanılır. Diğer vurgular zaten açık.
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) return if (accent == PrimaryPurple) PrimaryPurpleLight else accent
     return when (accent) {
         SecondaryOrange -> WarningTextLight
         AccentTeal -> SuccessTextLight
