@@ -1,5 +1,6 @@
 package com.cotx.app.ui.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -176,6 +177,20 @@ fun CotxNavGraph(
         else -> null
     }
     val showTeacherGate = currentUser?.let { it.isTeacher && !it.teacherVerified } == true && gateTab != null
+
+    // Yığının en altındaki ekranda (Panel, Keşfet vb.) geri tuşu uygulamayı hemen kapatmasın:
+    // ilk basışta uyarı, 2 saniye içinde ikinci basışta çıkış.
+    val backContext = androidx.compose.ui.platform.LocalContext.current
+    var lastBackPress by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    BackHandler(enabled = currentBackStackEntry != null && navController.previousBackStackEntry == null) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastBackPress < 2000L) {
+            (backContext as? android.app.Activity)?.finish()
+        } else {
+            lastBackPress = now
+            android.widget.Toast.makeText(backContext, "Çıkmak için tekrar geri bas", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
