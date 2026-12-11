@@ -4,15 +4,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import com.cotx.app.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Uygulamanın tek yazı ailesi. Marka yazı tipi eklenince yalnızca burası değişir.
+ * Uygulamanın tek yazı ailesi: Plus Jakarta Sans (SIL OFL 1.1, lisans: assets/licenses/PlusJakartaSans-OFL.txt).
+ * Black (900) istenen yerlerde en yakın kalınlık olan ExtraBold kullanılır.
  */
-val AppFontFamily: FontFamily = FontFamily.Default
+val AppFontFamily: FontFamily = FontFamily(
+    Font(R.font.plus_jakarta_sans_regular, FontWeight.Normal),
+    Font(R.font.plus_jakarta_sans_medium, FontWeight.Medium),
+    Font(R.font.plus_jakarta_sans_semi_bold, FontWeight.SemiBold),
+    Font(R.font.plus_jakarta_sans_bold, FontWeight.Bold),
+    Font(R.font.plus_jakarta_sans_extra_bold, FontWeight.ExtraBold)
+)
 
 private fun style(size: Int, line: Int, weight: FontWeight, tracking: Double = 0.0) = TextStyle(
     fontFamily = AppFontFamily,
