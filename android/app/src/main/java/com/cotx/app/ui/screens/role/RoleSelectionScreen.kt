@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.role
 
+import com.cotx.app.ui.theme.readableText
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -169,7 +170,7 @@ private fun RoleOptionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black, color = color)
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Black, color = readableText(color))
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

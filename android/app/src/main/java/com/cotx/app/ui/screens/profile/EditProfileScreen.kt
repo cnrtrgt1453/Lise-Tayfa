@@ -68,7 +68,7 @@ fun EditProfileScreen(
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text("Profili Düzenle ✏️", fontWeight = FontWeight.Bold) },
+                    title = { Text("Profili düzenle", fontWeight = FontWeight.Bold) },
                     navigationIcon = {
                         IconButton(onClick = onNavigateBack) {
                             Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
@@ -121,7 +121,7 @@ fun EditProfileScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Profili Düzenle ✏️", fontWeight = FontWeight.Bold) },
+                title = { Text("Profili düzenle", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Geri")

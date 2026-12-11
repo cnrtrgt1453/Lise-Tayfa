@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.profile
 
+import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -121,8 +122,11 @@ fun ProfileScreen(
             TopAppBar(
                 title = { Text(displayedUser.displayName.ifEmpty { "Profil" }, fontWeight = FontWeight.Bold) },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
+                    // Kendi profilin alt menü sekmesi: geri oku yalnızca başkasının profilinde
+                    if (!isOwnProfile) {
+                        IconButton(onClick = onNavigateBack) {
+                            Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
+                        }
                     }
                 },
                 actions = {
@@ -167,7 +171,7 @@ fun ProfileScreen(
                                     )
                                 }
                                 DropdownMenuItem(
-                                    text = { Text("Logout") },
+                                    text = { Text("Çıkış yap") },
                                     leadingIcon = { Icon(Icons.Default.ExitToApp, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showMenu = false
@@ -350,7 +354,7 @@ fun ProfileScreen(
                             ) {
                                 Text(
                                     text = "👩‍🏫 Öğretmen",
-                                    style = MaterialTheme.typography.labelLarge.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.labelLarge.copy(color = readableText(SecondaryOrange), fontWeight = FontWeight.Bold)
                                 )
                                 if (displayedUser.teacherVerified) {
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -515,7 +519,7 @@ fun ProfileScreen(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "Öğretmen Bilgileri",
-                                    style = MaterialTheme.typography.titleSmall.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(color = readableText(SecondaryOrange), fontWeight = FontWeight.Bold)
                                 )
                             }
                             val graduation = listOf(displayedUser.teacherUniversity, displayedUser.teacherDepartment)
@@ -583,7 +587,7 @@ fun ProfileScreen(
                                         "KPSS" -> "KPSS Hedefi"
                                         else -> "Sınav / Üniversite Hedefi"
                                     },
-                                    style = MaterialTheme.typography.titleSmall.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.titleSmall.copy(color = readableText(SecondaryOrange), fontWeight = FontWeight.Bold)
                                 )
                             }
                             Spacer(modifier = Modifier.height(4.dp))
@@ -605,7 +609,7 @@ fun ProfileScreen(
             if (badgesToShow.isNotEmpty()) {
                 item {
                     Column {
-                        Text("Rozetler 🏅", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+                        Text("Rozetler", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
                         Spacer(modifier = Modifier.height(8.dp))
                         LazyRow(
                             modifier = Modifier.fillMaxWidth(),
@@ -619,7 +623,7 @@ fun ProfileScreen(
                                     Text(
                                         text = badgeName,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        style = MaterialTheme.typography.labelMedium.copy(color = SecondaryOrange, fontWeight = FontWeight.Bold)
+                                        style = MaterialTheme.typography.labelMedium.copy(color = readableText(SecondaryOrange), fontWeight = FontWeight.Bold)
                                     )
                                 }
                             }

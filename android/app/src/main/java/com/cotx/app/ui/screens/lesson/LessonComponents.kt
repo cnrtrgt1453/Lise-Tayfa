@@ -1,5 +1,8 @@
 package com.cotx.app.ui.screens.lesson
 
+import com.cotx.app.ui.theme.readableText
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -56,7 +59,7 @@ fun LessonTag(text: String, color: Color = PrimaryPurple) {
         text,
         style = MaterialTheme.typography.labelMedium,
         fontWeight = FontWeight.SemiBold,
-        color = color,
+        color = readableText(color),
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
             .background(color.copy(alpha = 0.12f))
@@ -102,6 +105,19 @@ fun CenteredInfo(text: String, modifier: Modifier = Modifier) {
 
 /** Yatay kaydırılan tek seçimli çip satırı */
 @OptIn(ExperimentalMaterial3Api::class)
+/** Seçili chip: dolu mor zemin, beyaz yazı ve tik; seçili olmayandan bir bakışta ayrılır. */
+@Composable
+private fun selectedChipColors() = FilterChipDefaults.filterChipColors(
+    selectedContainerColor = PrimaryPurple,
+    selectedLabelColor = Color.White,
+    selectedLeadingIconColor = Color.White
+)
+
+@Composable
+private fun SelectedCheck() {
+    Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+}
+
 @Composable
 fun SingleChipRow(
     options: List<String>,
@@ -121,10 +137,8 @@ fun SingleChipRow(
                 selected = option == selected,
                 onClick = { onSelect(option) },
                 label = { Text(label(option), fontWeight = if (option == selected) FontWeight.Bold else FontWeight.Normal) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = PrimaryPurple.copy(alpha = 0.15f),
-                    selectedLabelColor = PrimaryPurple
-                )
+                leadingIcon = if (option == selected) { { SelectedCheck() } } else null,
+                colors = selectedChipColors()
             )
         }
     }
@@ -149,10 +163,8 @@ fun MultiChipSelector(
                 selected = isSelected,
                 onClick = { onToggle(option) },
                 label = { Text(label(option)) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = PrimaryPurple.copy(alpha = 0.15f),
-                    selectedLabelColor = PrimaryPurple
-                )
+                leadingIcon = if (isSelected) { { SelectedCheck() } } else null,
+                colors = selectedChipColors()
             )
         }
     }

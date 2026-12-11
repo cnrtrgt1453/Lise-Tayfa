@@ -571,7 +571,7 @@ fun QuestionCard(
                                 onDismissRequest = { showOptionsMenu = false }
                             ) {
                                 DropdownMenuItem(
-                                    text = { Text("İçeriği Bildir 🚩", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text("İçeriği bildir", color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showOptionsMenu = false
@@ -601,7 +601,7 @@ fun QuestionCard(
                         if (showDeleteDialog) {
                             AlertDialog(
                                 onDismissRequest = { showDeleteDialog = false },
-                                title = { Text("Soruyu Sil 🗑️", fontWeight = FontWeight.Bold) },
+                                title = { Text("Soruyu sil", fontWeight = FontWeight.Bold) },
                                 text = { Text("Bu soruyu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.") },
                                 confirmButton = {
                                     Button(

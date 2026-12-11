@@ -107,7 +107,7 @@ fun DirectMessageScreen(
     if (messageToDelete != null) {
         AlertDialog(
             onDismissRequest = { messageToDelete = null },
-            title = { Text("Mesajı Sil 🗑️") },
+            title = { Text("Mesajı sil") },
             text = { Text("Bu mesajı silmek istediğinize emin misiniz?") },
             confirmButton = {
                 TextButton(
@@ -156,7 +156,7 @@ fun DirectMessageScreen(
                             onDismissRequest = { showTopMenu = false }
                         ) {
                             DropdownMenuItem(
-                                text = { Text("Kullanıcıyı Bildir 🚩", color = MaterialTheme.colorScheme.error) },
+                                text = { Text("Kullanıcıyı bildir", color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(imageVector = Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = {
                                     showTopMenu = false
@@ -165,7 +165,7 @@ fun DirectMessageScreen(
                             )
                             if (!isBlockedByMe) {
                                 DropdownMenuItem(
-                                    text = { Text("Kullanıcıyı Engelle 🚫", color = MaterialTheme.colorScheme.error) },
+                                    text = { Text("Kullanıcıyı engelle", color = MaterialTheme.colorScheme.error) },
                                     leadingIcon = { Icon(imageVector = Icons.Default.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = {
                                         showTopMenu = false

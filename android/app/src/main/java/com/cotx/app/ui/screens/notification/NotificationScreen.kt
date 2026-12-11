@@ -8,7 +8,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Favorite
@@ -68,12 +67,8 @@ fun NotificationScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Bildirimler 🔔", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onNavigateBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Geri")
-                    }
-                }
+                // Alt menü sekmesi: geri oku yok (sistem geri tuşu yine çalışır)
+                title = { Text("Bildirimler", fontWeight = FontWeight.Bold) }
             )
         },
         bottomBar = {

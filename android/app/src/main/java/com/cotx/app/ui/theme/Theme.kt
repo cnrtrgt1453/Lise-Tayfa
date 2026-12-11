@@ -6,6 +6,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
@@ -18,7 +21,8 @@ private val DarkColorScheme = darkColorScheme(
     background = BackgroundDark,
     surface = SurfaceDark,
     surfaceVariant = SurfaceVariantDark,
-    onPrimary = TextPrimaryDark,
+    onPrimary = Color.White,
+    onSecondary = Color.White,
     onBackground = TextPrimaryDark,
     onSurface = TextPrimaryDark,
     onSurfaceVariant = TextSecondaryDark
@@ -31,11 +35,28 @@ private val LightColorScheme = lightColorScheme(
     background = BackgroundLight,
     surface = SurfaceLight,
     surfaceVariant = SurfaceVariantLight,
-    onPrimary = TextPrimaryLight,
+    onPrimary = Color.White,
+    onSecondary = Color.White,
     onBackground = TextPrimaryLight,
     onSurface = TextPrimaryLight,
     onSurfaceVariant = TextSecondaryLight
 )
+
+/**
+ * Vurgu rengini yazıda kullanmak için okunur tonuna çevirir. Açık temada turuncu (#FA8231, 2.5:1) ve
+ * turkuaz (#00D2D3, 1.9:1) beyaz/açık zeminde okunmaz; koyu tonları kullanılır. Koyu temada renk aynen kalır.
+ */
+@Composable
+@ReadOnlyComposable
+fun readableText(accent: Color): Color {
+    if (MaterialTheme.colorScheme.background.luminance() < 0.5f) return accent
+    return when (accent) {
+        SecondaryOrange -> WarningTextLight
+        AccentTeal -> SuccessTextLight
+        PrimaryPurple -> PrimaryTextLight
+        else -> accent
+    }
+}
 
 @Composable
 fun CotxTheme(

@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.schedule
 
+import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -172,11 +173,11 @@ private fun InfoCard(color: Color, title: String, text: String, action: String?,
         colors = CardDefaults.cardColors(containerColor = color.copy(alpha = 0.1f))
     ) {
         Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, fontWeight = FontWeight.Bold, color = color)
+            Text(title, fontWeight = FontWeight.Bold, color = readableText(color))
             Spacer(Modifier.height(4.dp))
             Text(text, style = MaterialTheme.typography.bodyMedium)
             if (action != null) {
-                TextButton(onClick = onAction, contentPadding = PaddingValues(0.dp)) { Text(action, color = color) }
+                TextButton(onClick = onAction, contentPadding = PaddingValues(0.dp)) { Text(action, color = readableText(color), fontWeight = FontWeight.SemiBold) }
             }
         }
     }

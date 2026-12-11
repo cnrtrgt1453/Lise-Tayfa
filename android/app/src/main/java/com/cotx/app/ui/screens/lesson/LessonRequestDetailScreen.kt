@@ -336,7 +336,7 @@ private fun TeacherOfferSection(
             colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.1f))
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("🎉 Teklifin kabul edildi", fontWeight = FontWeight.Bold, color = PrimaryPurple)
+                Text("Teklifin kabul edildi", fontWeight = FontWeight.Bold, color = PrimaryPurple)
                 Text("Öğrenciyle mesajlaşarak ders gününü ve saatini belirleyebilirsin.", style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = onMessage, colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)) {
                     Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))

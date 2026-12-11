@@ -29,6 +29,7 @@ import coil.compose.AsyncImage
 import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.AdminRepository
 import com.cotx.app.ui.theme.AccentTeal
+import com.cotx.app.ui.theme.SuccessTextLight
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.ui.theme.SecondaryOrange
 import com.cotx.app.util.ExamSubjectHelper
@@ -307,7 +308,7 @@ private fun TeacherReviewCard(
                         }
                         Button(
                             onClick = onApprove,
-                            colors = ButtonDefaults.buttonColors(containerColor = AccentTeal),
+                            colors = ButtonDefaults.buttonColors(containerColor = SuccessTextLight),
                             modifier = Modifier.weight(1f)
                         ) { Text("Onayla") }
                     } else {

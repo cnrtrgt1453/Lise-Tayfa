@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.question
 
+import com.cotx.app.ui.theme.readableText
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -287,7 +288,7 @@ fun QuestionDetailScreen(
         if (showDeleteConfirmDialog) {
             AlertDialog(
                 onDismissRequest = { showDeleteConfirmDialog = false },
-                title = { Text("Soruyu Sil 🗑️", fontWeight = FontWeight.Bold) },
+                title = { Text("Soruyu sil", fontWeight = FontWeight.Bold) },
                 text = { Text("Bu soruyu silmek istediğinizden emin misiniz? Bu işlem geri alınamaz.") },
                 confirmButton = {
                     Button(
@@ -366,7 +367,7 @@ fun QuestionDetailScreen(
                                 onNavigateToExplore()
                             }
                         ) {
-                            Text("Keşfet'e Git 🚀")
+                            Text("Keşfet'e git")
                         }
                     }
                 )
@@ -408,7 +409,7 @@ fun QuestionDetailScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
                         shape = RoundedCornerShape(20.dp)
                     ) {
-                        Text("Keşfet'e Git 🚀", fontWeight = FontWeight.Bold)
+                        Text("Keşfet'e git", fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -645,7 +646,7 @@ fun SolutionItem(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CheckCircle, contentDescription = "Doğru Çözüm", tint = AccentTeal)
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Doğru Çözüm", color = AccentTeal, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        Text("Doğru Çözüm", color = readableText(AccentTeal), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     }
                 }
 

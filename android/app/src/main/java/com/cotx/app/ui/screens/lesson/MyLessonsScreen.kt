@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.lesson
 
+import com.cotx.app.ui.theme.readableText
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -25,6 +26,7 @@ import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.ScheduleRepository
 import com.cotx.app.ui.theme.AccentTeal
+import com.cotx.app.ui.theme.SuccessTextLight
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.ui.theme.SecondaryOrange
 import kotlinx.coroutines.launch
@@ -215,7 +217,7 @@ private fun emptyText(tab: Int, isTeacher: Boolean) = when (tab) {
 private fun LessonStatusBadge(status: String, ended: Boolean) {
     val (label, color) = when (status) {
         LessonConstants.LESSON_INVITED -> "Onay bekliyor" to SecondaryOrange
-        LessonConstants.LESSON_ACCEPTED -> (if (ended) "Tamamlanmadı" else "Kabul edildi") to PrimaryPurple
+        LessonConstants.LESSON_ACCEPTED -> if (ended) "İşaretle" to SecondaryOrange else "Kabul edildi" to PrimaryPurple
         LessonConstants.LESSON_DECLINED -> "Reddedildi" to Color.Gray
         LessonConstants.LESSON_CANCELLED -> "İptal edildi" to Color.Gray
         LessonConstants.LESSON_DONE -> "Yapıldı" to AccentTeal
@@ -298,7 +300,7 @@ private fun LessonSessionCard(
                 Text(
                     "Ders yapıldıysa işaretle; aylık kazancına eklenir.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryOrange
+                    color = readableText(SecondaryOrange)
                 )
             }
 
@@ -324,7 +326,7 @@ private fun LessonSessionCard(
                         }
                         isTeacher && lesson.status == LessonConstants.LESSON_ACCEPTED -> {
                             if (started) {
-                                Button(onClick = { onMarkDone(true) }, colors = ButtonDefaults.buttonColors(containerColor = AccentTeal)) { Text("Yapıldı") }
+                                Button(onClick = { onMarkDone(true) }, colors = ButtonDefaults.buttonColors(containerColor = SuccessTextLight)) { Text("Yapıldı") }
                             }
                             if (!ended) OutlinedButton(onClick = onReschedule) { Text("Zamanı değiştir") }
                             OutlinedButton(onClick = onCancel) { Text("İptal et") }

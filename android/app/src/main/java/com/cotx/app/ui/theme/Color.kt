@@ -8,6 +8,12 @@ val PrimaryPurpleLight = Color(0xFFA29BFE)
 val SecondaryOrange = Color(0xFFFA8231)
 val AccentTeal = Color(0xFF00D2D3)
 
+// Açık temada yazı için okunur tonlar (turuncu/turkuaz/mor zeminde ya da beyazda 4.5:1 üstü).
+// Vurgu renkleri zemin ve simge için kalır; yazıda readableText() bunlara çevirir.
+val WarningTextLight = Color(0xFFB4460B)
+val SuccessTextLight = Color(0xFF0B6B63)
+val PrimaryTextLight = Color(0xFF4F3FD6)
+
 // Dark Theme Colors
 val BackgroundDark = Color(0xFF0F172A)
 val SurfaceDark = Color(0xFF1E293B)

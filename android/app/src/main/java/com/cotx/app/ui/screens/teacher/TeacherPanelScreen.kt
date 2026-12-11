@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.teacher
 
+import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -168,7 +169,7 @@ private fun VerificationCard(user: User, hasDocument: Boolean?, onEditTeacherInf
             Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(28.dp))
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontWeight = FontWeight.Bold, color = color)
+                Text(title, fontWeight = FontWeight.Bold, color = readableText(color))
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(body, style = MaterialTheme.typography.bodyMedium)
                 if (!user.teacherVerified && hasDocument == false) {
@@ -257,7 +258,7 @@ private fun PanelSummaryCard(user: User, onOpenCalendar: () -> Unit, onOpenEarni
         Text(
             "${summary.unmarkedCount} dersin saati geçti; yapıldıysa Derslerim'den işaretle.",
             style = MaterialTheme.typography.bodySmall,
-            color = SecondaryOrange,
+            color = readableText(SecondaryOrange),
             modifier = Modifier.clickable(onClick = onOpenMyLessons)
         )
     }
@@ -272,7 +273,7 @@ private fun SummaryTile(label: String, value: String, color: Color, modifier: Mo
     ) {
         Column(Modifier.padding(12.dp)) {
             Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(value, fontWeight = FontWeight.Black, color = color, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            Text(value, fontWeight = FontWeight.Black, color = readableText(color), style = MaterialTheme.typography.titleMedium, maxLines = 1)
         }
     }
 }

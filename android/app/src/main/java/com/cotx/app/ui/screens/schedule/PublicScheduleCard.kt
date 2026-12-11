@@ -1,5 +1,6 @@
 package com.cotx.app.ui.screens.schedule
 
+import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -49,7 +50,7 @@ fun PublicScheduleCard(teacherId: String) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "Ders Takvimi · önümüzdeki 7 gün",
-                    style = MaterialTheme.typography.titleSmall.copy(color = AccentTeal, fontWeight = FontWeight.Bold)
+                    style = MaterialTheme.typography.titleSmall.copy(color = readableText(AccentTeal), fontWeight = FontWeight.Bold)
                 )
             }
             val list = slots

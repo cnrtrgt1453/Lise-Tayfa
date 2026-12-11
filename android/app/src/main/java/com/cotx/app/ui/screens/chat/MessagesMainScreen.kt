@@ -79,7 +79,7 @@ fun MessagesMainScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Mesajlar 💬",
+                        text = "Mesajlar",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
                     )
                 },
@@ -294,7 +294,7 @@ fun MessagesMainScreen(
                         if (convToDelete != null) {
                             AlertDialog(
                                 onDismissRequest = { convToDelete = null },
-                                title = { Text("Sohbeti Sil 🗑️") },
+                                title = { Text("Sohbeti sil") },
                                 text = { Text("${convToDelete?.otherUserName} ile olan sohbeti listenizden silmek istediğinize emin misiniz?") },
                                 confirmButton = {
                                     TextButton(
