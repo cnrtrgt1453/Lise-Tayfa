@@ -908,7 +908,8 @@ fun CotxNavGraph(
                 onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) },
                 onOpenStudents = { navController.navigate(Screen.TeacherStudents.route) },
                 onOpenCalendar = { navController.navigate(Screen.WeeklyCalendar.route) },
-                onOpenEarnings = { navController.navigate(Screen.Earnings.route) }
+                onOpenEarnings = { navController.navigate(Screen.Earnings.route) },
+                onScheduleLesson = { navController.navigate(Screen.ScheduleLesson.createRoute()) }
             )
         }
 
