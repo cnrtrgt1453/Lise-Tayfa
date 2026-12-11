@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.teacher
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -101,7 +103,7 @@ fun TeacherPanelScreen(
             // Öğretmen bilgileri özeti
             Card(
                 shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                colors = appCardColors(), border = appCardBorder()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -204,7 +206,8 @@ private fun PanelActionRow(icon: ImageVector, title: String, subtitle: String, o
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = PrimaryPurple.copy(alpha = 0.08f)),
+        colors = appCardColors(),
+        border = appCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(14.dp)) {

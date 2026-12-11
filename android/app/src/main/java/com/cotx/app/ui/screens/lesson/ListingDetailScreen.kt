@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.lesson
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -210,7 +212,7 @@ fun ListingDetailScreen(
 private fun ListingInfoCard(l: LessonListing, onTeacherClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = appCardColors(), border = appCardBorder()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(onClick = onTeacherClick)) {
@@ -327,7 +329,7 @@ private fun OwnerApplicationsSection(
     applications.forEach { app ->
         Card(
             shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+            colors = appCardColors(), border = appCardBorder()
         ) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onOpenProfile(app.studentId) }) {

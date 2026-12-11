@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.profile
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -341,7 +343,7 @@ fun EditProfileScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    colors = appCardColors(), border = appCardBorder()
                 ) {
                     Column(modifier = Modifier.padding(14.dp)) {
                         Text(

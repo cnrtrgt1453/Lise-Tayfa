@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.teacher
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.School
@@ -328,7 +330,7 @@ private fun CenteredMessage(text: String) {
 private fun TeacherCard(teacher: User, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        colors = appCardColors(), border = appCardBorder(),
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)

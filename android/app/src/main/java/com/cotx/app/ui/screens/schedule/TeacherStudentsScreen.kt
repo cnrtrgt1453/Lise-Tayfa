@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.schedule
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.material.icons.outlined.Groups
 import com.cotx.app.ui.screens.lesson.EmptyState
 import android.widget.Toast
@@ -248,7 +250,7 @@ private fun StudentCard(
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        colors = appCardColors(), border = appCardBorder(),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

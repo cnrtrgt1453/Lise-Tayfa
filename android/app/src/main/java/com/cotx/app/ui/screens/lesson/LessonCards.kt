@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.lesson
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -22,7 +24,7 @@ import com.cotx.app.util.ExamSubjectHelper
 fun ListingCard(listing: LessonListing, onClick: () -> Unit, showStatus: Boolean = false) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        colors = appCardColors(), border = appCardBorder(),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -64,7 +66,7 @@ fun ListingCard(listing: LessonListing, onClick: () -> Unit, showStatus: Boolean
 fun RequestCard(request: LessonRequest, showStudent: Boolean, onClick: () -> Unit) {
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+        colors = appCardColors(), border = appCardBorder(),
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

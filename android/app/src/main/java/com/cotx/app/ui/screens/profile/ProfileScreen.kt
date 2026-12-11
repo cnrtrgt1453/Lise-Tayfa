@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.profile
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import com.cotx.app.ui.theme.readableText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -785,7 +787,7 @@ private fun TeacherAboutCard(about: String, socialLinks: Map<String, String>) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = appCardColors(), border = appCardBorder()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             if (about.isNotEmpty()) {

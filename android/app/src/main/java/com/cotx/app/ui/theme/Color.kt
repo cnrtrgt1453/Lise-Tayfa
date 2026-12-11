@@ -22,7 +22,9 @@ val TextPrimaryDark = Color(0xFFF8FAFC)
 val TextSecondaryDark = Color(0xFF94A3B8)
 
 // Light Theme Colors
-val BackgroundLight = Color(0xFFF8FAFC)
+val BackgroundLight = Color(0xFFF4F5F9) // kartlar beyaz; sayfa hafif gri ki kart ayrılsın
+val OutlineLight = Color(0xFFE3E5EC)
+val OutlineDark = Color(0xFF334155)
 val SurfaceLight = Color(0xFFFFFFFF)
 val SurfaceVariantLight = Color(0xFFE2E8F0)
 val TextPrimaryLight = Color(0xFF0F172A)

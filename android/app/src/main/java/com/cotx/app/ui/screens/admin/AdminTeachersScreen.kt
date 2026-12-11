@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.admin
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -235,7 +237,7 @@ private fun TeacherReviewCard(
     var expanded by remember(teacher.uid) { mutableStateOf(false) }
     Card(
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+        colors = appCardColors(), border = appCardBorder()
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Row(

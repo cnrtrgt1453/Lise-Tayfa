@@ -1,5 +1,7 @@
 package com.cotx.app.ui.screens.feed
 
+import com.cotx.app.ui.theme.appCardColors
+import com.cotx.app.ui.theme.appCardBorder
 import androidx.compose.material.icons.outlined.HelpOutline
 import com.cotx.app.ui.screens.lesson.EmptyState
 import androidx.compose.foundation.background
@@ -457,8 +459,8 @@ fun QuestionCard(
             .fillMaxWidth()
             .clickable { onCardClick() },
         shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        colors = appCardColors(),
+        border = appCardBorder()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             // Header: Author Avatar & Name & Follow Button & Subject Badge
