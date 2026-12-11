@@ -150,14 +150,14 @@ fun EmptyState(
 
 /** Seçili chip: dolu mor zemin, beyaz yazı ve tik; seçili olmayandan bir bakışta ayrılır. */
 @Composable
-private fun selectedChipColors() = FilterChipDefaults.filterChipColors(
+internal fun selectedChipColors() = FilterChipDefaults.filterChipColors(
     selectedContainerColor = PrimaryPurple,
     selectedLabelColor = Color.White,
     selectedLeadingIconColor = Color.White
 )
 
 @Composable
-private fun SelectedCheck() {
+internal fun SelectedCheck() {
     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
 }
 

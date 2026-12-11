@@ -1,5 +1,15 @@
 package com.cotx.app.ui.screens.auth
 
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.QuestionAnswer
+import androidx.compose.material.icons.Icons
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.background
 import com.cotx.app.R
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.Image
@@ -17,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cotx.app.ui.components.AcademicBackground
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.util.DebugErrorDialog
 import com.cotx.app.util.AuthErrorReporting
@@ -112,117 +121,140 @@ fun LoginScreen(
         )
     }
 
-    // --- Sanatsal Ders Temalı Arka Plan ---
-    AcademicBackground {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
+    // Sade giriş ekranı: logo, kısa tanıtım, ne yapılabileceği ve tek buton
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(PrimaryPurple.copy(alpha = 0.10f), MaterialTheme.colorScheme.background)
+                )
+            )
+    ) {
+      BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        // Kısa ekranda kaydırılır; uzun ekranda üst blok ortada, giriş butonu altta kalır
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .heightIn(min = maxHeight)
+                .padding(horizontal = 24.dp, vertical = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Card(
+          Spacer(modifier = Modifier.height(8.dp))
+          Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(
+                painter = painterResource(R.drawable.app_logo),
+                contentDescription = "cotx Academy",
                 modifier = Modifier
-                    .fillMaxWidth(0.88f)
-                    .padding(16.dp),
-                shape = RoundedCornerShape(28.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.90f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
+                    .size(112.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surface)
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                text = "Soruların, dersin, takibin tek yerde",
+                style = MaterialTheme.typography.headlineMedium,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Lise öğrencileri ve öğretmenler için soru yardımlaşma ve özel ders platformu.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(28.dp))
+
+            Column(
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 36.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = "cotx Academy",
-                        style = MaterialTheme.typography.headlineLarge.copy(
-                            fontWeight = FontWeight.Black,
-                            fontSize = 32.sp,
-                            color = PrimaryPurple
-                        )
+                LoginFeature(Icons.Outlined.QuestionAnswer, "Sorunu paylaş, akranların ve öğretmenler çözsün")
+                LoginFeature(Icons.Outlined.School, "Onaylı öğretmenlerden özel ders bul")
+                LoginFeature(Icons.Outlined.EventAvailable, "Derslerini ve programını takip et")
+            }
+          }
+
+          Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(top = 28.dp)) {
+
+            if (uiState is AuthUiState.Error) {
+                Text(
+                    text = (uiState as AuthUiState.Error).message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(bottom = 12.dp)
+                )
+            }
+
+            Button(
+                onClick = { launchGoogleSignIn() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(54.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.onSurface
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                enabled = uiState !is AuthUiState.Loading
+            ) {
+                if (uiState is AuthUiState.Loading) {
+                    CircularProgressIndicator(
+                        color = PrimaryPurple,
+                        modifier = Modifier.size(24.dp)
                     )
-
-                    Text(
-                        text = "Soru Yardımlaşma Platformu",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        ),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 8.dp)
+                } else {
+                    Image(
+                        painter = painterResource(R.drawable.ic_google),
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp)
                     )
-
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Sorularını paylaş, akranlarınla yardımlaş ve sınavlara birlikte hazırlan.",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontSize = 13.sp
-                        ),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(bottom = 32.dp)
-                    )
-
-                    if (uiState is AuthUiState.Error) {
-                        Text(
-                            text = (uiState as AuthUiState.Error).message,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(bottom = 16.dp)
-                        )
-                    }
-
-                    // --- Tek Tıkla Google ile Giriş Yap Butonu ---
-                    Button(
-                        onClick = { launchGoogleSignIn() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        border = BorderStroke(1.5.dp, PrimaryPurple.copy(alpha = 0.6f)),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
-                        enabled = uiState !is AuthUiState.Loading
-                    ) {
-                        if (uiState is AuthUiState.Loading) {
-                            CircularProgressIndicator(
-                                color = PrimaryPurple,
-                                modifier = Modifier.size(24.dp)
-                            )
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                Image(
-                                    painter = painterResource(R.drawable.ic_google),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Text(
-                                    text = "Google ile Giriş Yap",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Text(
-                        text = "🔒 Google hesabın ile saniyeler içinde güvenli giriş yapabilirsin.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                        textAlign = TextAlign.Center
+                        text = "Google ile devam et",
+                        style = MaterialTheme.typography.titleSmall
                     )
                 }
             }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(14.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Google hesabınla güvenli giriş; şifre gerekmez.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+          }
         }
+      }
+    }
+}
+
+@Composable
+private fun LoginFeature(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(PrimaryPurple.copy(alpha = 0.12f))
+        ) {
+            Icon(icon, contentDescription = null, tint = PrimaryPurple, modifier = Modifier.size(22.dp))
+        }
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(text, style = MaterialTheme.typography.bodyLarge)
     }
 }

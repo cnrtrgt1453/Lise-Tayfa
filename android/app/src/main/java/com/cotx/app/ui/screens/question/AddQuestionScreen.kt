@@ -1,5 +1,11 @@
 package com.cotx.app.ui.screens.question
 
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.HelpOutline
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import com.cotx.app.ui.screens.lesson.SelectedCheck
+import com.cotx.app.ui.screens.lesson.selectedChipColors
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -32,7 +38,7 @@ import com.cotx.app.viewmodel.AddQuestionViewModel
 
 import com.cotx.app.util.ExamSubjectHelper
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddQuestionScreen(
     viewModel: AddQuestionViewModel,
@@ -116,11 +122,11 @@ fun AddQuestionScreen(
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Sorunun Fotoğrafını Çek veya Galeriden Seç",
+                            text = "Sorunun fotoğrafını çek ya da galeriden seç",
                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                         )
                         Text(
-                            text = "(Otomatik olarak WebP formatına sıkıştırılır)",
+                            text = "Fotoğraf yüklenirken otomatik küçültülür",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -130,16 +136,21 @@ fun AddQuestionScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Subject Selector Dropdown
-            Text("Ders Seçimi", style = MaterialTheme.typography.titleMedium)
+            // Ders seçimi: tüm dersler kaydırmadan görünsün diye satır satır sarılan chip'ler
+            Text("Ders", style = MaterialTheme.typography.titleMedium)
             Spacer(modifier = Modifier.height(8.dp))
-            val selectedTabIndex = subjects.indexOf(selectedSubject).coerceAtLeast(0)
-            ScrollableTabRow(selectedTabIndex = selectedTabIndex, edgePadding = 0.dp) {
-                subjects.forEachIndexed { index, subject ->
-                    Tab(
-                        selected = selectedSubject == subject,
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                subjects.forEach { subject ->
+                    val isSelected = selectedSubject == subject
+                    FilterChip(
+                        selected = isSelected,
                         onClick = { selectedSubject = subject },
-                        text = { Text(subject, fontWeight = FontWeight.Bold) }
+                        label = { Text(subject, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal) },
+                        leadingIcon = if (isSelected) { { SelectedCheck() } } else null,
+                        colors = selectedChipColors()
                     )
                 }
             }
@@ -149,8 +160,8 @@ fun AddQuestionScreen(
             OutlinedTextField(
                 value = topic,
                 onValueChange = { if (it.length <= 50) topic = it },
-                label = { Text("Soru Başlığı / Konu (Örn: Türev, Üslü Sayılar)") },
-                placeholder = { Text("Sorunuz için bir başlık girin...") },
+                label = { Text("Başlık / konu (örn. Türev, Üslü Sayılar)") },
+                placeholder = { Text("Sorun için kısa bir başlık") },
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences,
@@ -190,7 +201,8 @@ fun AddQuestionScreen(
 
             // Mode Selection: "Yardım İstiyorum" vs "Taktik" (öğretmende yalnızca Taktik, seçim gösterilmez)
             if (!isTeacher) {
-                Text("Paylaşım Modu", style = MaterialTheme.typography.titleMedium)
+                Text("Ne paylaşıyorsun?", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -198,13 +210,17 @@ fun AddQuestionScreen(
                     FilterChip(
                         selected = selectedMode == "Yardım İstiyorum",
                         onClick = { selectedMode = "Yardım İstiyorum" },
-                        label = { Text("🆘 Yardım İstiyorum") },
+                        label = { Text("Yardım istiyorum") },
+                        leadingIcon = { Icon(Icons.Outlined.HelpOutline, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        colors = selectedChipColors(),
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = selectedMode == "Taktik / Soru Tipi",
                         onClick = { selectedMode = "Taktik / Soru Tipi" },
-                        label = { Text("💡 Taktik Paylaşıyorum") },
+                        label = { Text("Taktik paylaşıyorum") },
+                        leadingIcon = { Icon(Icons.Outlined.Lightbulb, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        colors = selectedChipColors(),
                         modifier = Modifier.weight(1f)
                     )
                 }
