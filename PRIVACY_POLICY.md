@@ -131,4 +131,4 @@ Bu politikayı güncelleyebiliriz. Güncel sürüm her zaman bu sayfadadır; son
 
 Gizlilik ve kişisel verilerinizle ilgili sorularınız için:
 
-* **E-posta:** İLETİŞİM_E-POSTASI
+* **E-posta:** cotxtechnology@gmail.com

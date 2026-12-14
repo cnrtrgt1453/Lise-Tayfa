@@ -34,7 +34,7 @@ Her biri için: **Toplanıyor ✓, Paylaşılmıyor, İşleme geçici değil.**
 
 ## Dikkat edilecekler
 
-1. **İletişim e-postası:** `PRIVACY_POLICY.md` sonundaki `İLETİŞİM_E-POSTASI` yerine gerçek adres yazılmalı; aynı adres Play mağaza girişindeki "Gizlilik politikası" ve "İletişim" alanlarıyla tutarlı olmalı.
+1. **İletişim e-postası:** `PRIVACY_POLICY.md` sonundaki iletişim adresi (cotxtechnology@gmail.com); Play mağaza girişindeki "Gizlilik politikası" ve "İletişim" alanlarıyla tutarlı olmalı.
 2. **Gizlilik politikası adresi:** Play Console'a verilen gizlilik politikası URL'si bu dosyanın güncel halini göstermeli (ör. GitHub'daki dosya ya da bir web sayfası).
 3. **Hedef kitle (Uygulama içeriği → Hedef kitle ve içerik):** LGS öğrencileri 13–14 yaşında. Hedef yaş grubuna **13 yaş altı** seçilirse Google Play **Aileler politikası** devreye girer (Analytics ve reklam kimliği için ek kurallar, öğretmen onaylı program vb.). Hedef yaşı 13+ olarak seçmek, ama mağaza açıklamasında çocuklara yönelik dil kullanmamak gerekir.
 4. **Uygulama erişimi:** İnceleme ekibi için giriş gerekiyorsa test hesabı bilgisi "Uygulama erişimi" bölümüne yazılır (öğretmen özelliklerini görebilmeleri için onaylı bir öğretmen test hesabı da faydalı olur).
