@@ -100,6 +100,7 @@ fun MessagesMainScreen(
                         CotxBottomTab.HOME -> onNavigateToHome()
                         CotxBottomTab.MESSAGES -> {}
                         CotxBottomTab.NOTIFICATIONS -> onNavigateToNotifications()
+                        CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                         CotxBottomTab.PROFILE -> onNavigateToProfile(null)
                     }
                 }

@@ -302,6 +302,7 @@ fun ProfileScreen(
                             CotxBottomTab.HOME -> onNavigateToHome()
                             CotxBottomTab.MESSAGES -> onNavigateToDMList()
                             CotxBottomTab.NOTIFICATIONS -> onNavigateToNotifications()
+                            CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                             CotxBottomTab.PROFILE -> {}
                         }
                     }

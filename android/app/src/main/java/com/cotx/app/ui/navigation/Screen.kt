@@ -56,6 +56,8 @@ sealed class Screen(val route: String) {
     object WeeklyCalendar : Screen("weekly_calendar")
     object Earnings : Screen("earnings")
     object StudyLog : Screen("study_log")
+    /** Öğrencinin Not ekranı: özel dersler, takvim ve soru çözüm takibi bir arada */
+    object StudentNote : Screen("student_note")
     object ScheduleLesson : Screen("schedule_lesson?studentId={studentId}&lessonId={lessonId}") {
         fun createRoute(studentId: String? = null, lessonId: String? = null): String {
             val params = listOfNotNull(

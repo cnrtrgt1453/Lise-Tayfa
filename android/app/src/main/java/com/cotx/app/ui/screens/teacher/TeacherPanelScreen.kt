@@ -111,6 +111,7 @@ fun TeacherPanelScreen(
                         CotxBottomTab.HOME -> {}
                         CotxBottomTab.MESSAGES -> onNavigateToDMList()
                         CotxBottomTab.NOTIFICATIONS -> onNavigateToNotifications()
+                        CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                         CotxBottomTab.PROFILE -> onNavigateToProfile()
                     }
                 }
@@ -320,7 +321,7 @@ private fun NextLessonCard(next: Lesson?, now: Date, failed: Boolean, onOpenMyLe
 }
 
 /** "Şu an", "Bugün", "Yarın", "3 gün sonra" */
-private fun relativeDay(start: Date, now: Date): String {
+internal fun relativeDay(start: Date, now: Date): String {
     fun midnight(d: Date) = Calendar.getInstance().apply {
         time = d; set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
@@ -365,7 +366,7 @@ private fun UnmarkedCard(count: Int, fee: Int, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SummaryTile(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
+internal fun SummaryTile(label: String, value: String, modifier: Modifier, onClick: () -> Unit) {
     Card(
         onClick = onClick,
         shape = RoundedCornerShape(16.dp),
@@ -380,11 +381,11 @@ private fun SummaryTile(label: String, value: String, modifier: Modifier, onClic
     }
 }
 
-private data class QuickAction(val icon: ImageVector, val title: String, val onClick: () -> Unit)
+internal data class QuickAction(val icon: ImageVector, val title: String, val onClick: () -> Unit)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun QuickActionTile(action: QuickAction, modifier: Modifier) {
+internal fun QuickActionTile(action: QuickAction, modifier: Modifier) {
     Card(
         onClick = action.onClick,
         shape = RoundedCornerShape(16.dp),
