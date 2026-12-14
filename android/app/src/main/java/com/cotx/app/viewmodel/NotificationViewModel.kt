@@ -71,6 +71,24 @@ class NotificationViewModel(
             knownNotificationIds.clear()
             knownNotificationIds.addAll(list.map { it.id })
             isInitialSnapshot = false
+
+            cleanupStaleQuestionNotifications(list)
+        }
+    }
+
+    // Sorusu süresi dolmuş/silinmiş bildirimleri sil; silinince dinleyici listeyi kendisi günceller
+    private val questionAliveUntil = mutableMapOf<String, Long>()
+    private var staleCleanupRunning = false
+
+    private fun cleanupStaleQuestionNotifications(list: List<Notification>) {
+        if (staleCleanupRunning || list.none { it.questionId.isNotBlank() }) return
+        staleCleanupRunning = true
+        viewModelScope.launch {
+            try {
+                repository.deleteStaleQuestionNotifications(list, questionAliveUntil)
+            } finally {
+                staleCleanupRunning = false
+            }
         }
     }
 

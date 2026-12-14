@@ -3,6 +3,7 @@ package com.cotx.app.data.repository
 import com.cotx.app.data.model.Notification
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
 
@@ -121,6 +122,50 @@ class NotificationRepository(
                     .sortedByDescending { it.createdAt }
                 onUpdate(notifications)
             }
+    }
+
+    /**
+     * Soruya bağlı bildirimlerden, sorusu süresi dolmuş ya da silinmiş olanları siler.
+     * Bildirimi yalnızca sahibi silebildiği için her kullanıcı kendi bildirimlerini temizler.
+     * Sorunun durumu sunucudan okunur; çevrimdışıyken ya da hata olursa hiçbir şey silinmez.
+     *
+     * [aliveUntil]: daha önce yaşadığı görülen soruların bitiş zamanı (aynı soruyu her seferinde
+     * yeniden okumamak için çağıran tarafça tutulur ve burada güncellenir).
+     */
+    suspend fun deleteStaleQuestionNotifications(
+        notifications: List<Notification>,
+        aliveUntil: MutableMap<String, Long>
+    ): Result<Int> = runCatching {
+        val now = System.currentTimeMillis()
+        val byQuestion = notifications
+            .filter { it.questionId.isNotBlank() && it.id.isNotBlank() }
+            .groupBy { it.questionId }
+
+        val staleIds = mutableListOf<String>()
+        for ((questionId, notifs) in byQuestion) {
+            val knownUntil = aliveUntil[questionId]
+            if (knownUntil != null && knownUntil > now) continue
+
+            val doc = firestore.collection("questions").document(questionId)
+                .get(Source.SERVER).await()
+            val expiresAt = doc.getDate("expiresAt")?.time
+            val stale = !doc.exists() || (expiresAt != null && expiresAt <= now)
+            if (stale) {
+                staleIds += notifs.map { it.id }
+                aliveUntil.remove(questionId)
+            } else {
+                aliveUntil[questionId] = expiresAt ?: Long.MAX_VALUE
+            }
+        }
+
+        staleIds.chunked(400).forEach { chunk ->
+            val batch = firestore.batch()
+            chunk.forEach { id -> batch.delete(firestore.collection("notifications").document(id)) }
+            batch.commit().await()
+        }
+        staleIds.size
+    }.onFailure { e ->
+        android.util.Log.w("NotificationRepository", "deleteStaleQuestionNotifications: ${e.message}")
     }
 
     /**
