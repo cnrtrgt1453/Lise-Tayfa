@@ -159,7 +159,8 @@ class QuestionRepository(
                                 senderPhotoUrl = authorPhotoUrl,
                                 questionId = questionId,
                                 type = "NEW_QUESTION",
-                                message = notifMessage
+                                message = notifMessage,
+                                questionExpiresAt = expiresDate
                             )
                         }
                     }
@@ -442,6 +443,10 @@ class QuestionRepository(
             uploadedImageUrl = uploadSolutionImage(context, solutionId, imageUri)
         }
 
+        val questionRef = firestore.collection("questions").document(questionId)
+        // Yorum, sorunun bitiş tarihini taşır; böylece TTL soruyla birlikte yorumu da siler
+        val questionExpiresAt = runCatching { questionRef.get().await().getDate("expiresAt") }.getOrNull()
+
         val solution = Solution(
             id = solutionId,
             questionId = questionId,
@@ -451,13 +456,13 @@ class QuestionRepository(
             contentText = contentText.trim(),
             solutionImageUrl = uploadedImageUrl,
             replyToSolutionId = replyToSolutionId,
-            replyToAuthorName = replyToAuthorName
+            replyToAuthorName = replyToAuthorName,
+            expiresAt = questionExpiresAt
         )
 
         // Yorum ve sorunun commentCount sayacı aynı batch'te yazılır.
         // Güvenlik kuralı, sayacın yalnızca bu batch'te yeni bir yorum oluşturulduğunda
         // (lastSolutionId ile) +1 artırılmasına izin verir.
-        val questionRef = firestore.collection("questions").document(questionId)
         val solutionRef = questionRef.collection("solutions").document(solutionId)
         val savedWithCounter = runCatching {
             firestore.batch()

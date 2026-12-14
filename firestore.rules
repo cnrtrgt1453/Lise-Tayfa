@@ -266,7 +266,9 @@ service cloud.firestore {
                       && request.resource.data.authorId == request.auth.uid
                       && request.resource.data.keys().hasOnly(['id', 'questionId', 'authorId', 'authorName', 'authorPhotoUrl',
                            'contentText', 'solutionImageUrl', 'acceptedAnswer', 'isAcceptedAnswer', 'upvotes',
-                           'likeCount', 'likedBy', 'replyToSolutionId', 'replyToAuthorName', 'createdAt'])
+                           'likeCount', 'likedBy', 'replyToSolutionId', 'replyToAuthorName', 'createdAt',
+                           'expiresAt'])
+                      && solutionExpiryOk(request.resource.data)
                       && request.resource.data.get('upvotes', 0) == 0
                       && request.resource.data.get('acceptedAnswer', false) == false
                       && request.resource.data.get('isAcceptedAnswer', false) == false
@@ -286,6 +288,13 @@ service cloud.firestore {
         }
         function parentQuestion() {
           return /databases/$(database)/documents/questions/$(questionId);
+        }
+        // TTL alanı: yoksa/null ya da sorunun bitiş tarihinden geç olmayan bir tarih
+        function solutionExpiryOk(d) {
+          return d.get('expiresAt', null) == null
+            || (d.expiresAt is timestamp
+                && get(parentQuestion()).data.get('expiresAt', null) is timestamp
+                && d.expiresAt <= get(parentQuestion()).data.expiresAt);
         }
         // Yorumun sahibi, yönetici ya da sorunun sahibi silebilir; soru silinmiş ya da süresi dolmuşsa
         // herkes silebilir (artık yorumların temizliği)
@@ -575,7 +584,9 @@ service cloud.firestore {
 
       function validNotifShape() {
         return nd().keys().hasOnly(['id', 'userId', 'senderId', 'senderName', 'senderPhotoUrl',
-                                    'questionId', 'targetId', 'type', 'message', 'isRead', 'read', 'createdAt'])
+                                    'questionId', 'targetId', 'type', 'message', 'isRead', 'read', 'createdAt',
+                                    'expiresAt'])
+          && notifExpiryOk()
           && optionalString(nd(), 'id', 128)
           && optionalString(nd(), 'senderName', 100)
           && photoOk(nd(), 'senderPhotoUrl')
@@ -585,6 +596,15 @@ service cloud.firestore {
           && nd().message.size() <= 300
           && nd().get('isRead', false) == false
           && nd().get('read', false) == false;
+      }
+
+      // TTL alanı: yalnızca soruya bağlı bildirimde, sorunun bitiş tarihinden geç olmayan bir tarih
+      function notifExpiryOk() {
+        return nd().get('expiresAt', null) == null
+          || (qid() != ''
+              && nd().expiresAt is timestamp
+              && questionDoc().get('expiresAt', null) is timestamp
+              && nd().expiresAt <= questionDoc().expiresAt);
       }
 
       // Takip: gönderen, alıcının takipçi listesinde

@@ -5,6 +5,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 import java.util.UUID
 
 class NotificationRepository(
@@ -22,10 +23,20 @@ class NotificationRepository(
         questionId: String,
         type: String,
         message: String,
-        targetId: String = ""
+        targetId: String = "",
+        // Soruya bağlı bildirimde sorunun bitiş tarihi; verilmezse sorudan okunur
+        questionExpiresAt: Date? = null
     ): Result<Unit> = runCatching {
         // Do not send notification to self
         if (userId.isEmpty() || userId == senderId) return@runCatching
+
+        val expiresAt = when {
+            questionId.isBlank() -> null
+            questionExpiresAt != null -> questionExpiresAt
+            else -> runCatching {
+                firestore.collection("questions").document(questionId).get().await().getDate("expiresAt")
+            }.getOrNull()
+        }
 
         val id = UUID.randomUUID().toString()
         val notification = Notification(
@@ -39,7 +50,8 @@ class NotificationRepository(
             type = type,
             message = message,
             isRead = false,
-            createdAt = java.util.Date()
+            createdAt = java.util.Date(),
+            expiresAt = expiresAt
         )
 
         firestore.collection("notifications").document(id).set(notification).await()

@@ -18,5 +18,7 @@ data class Solution(
     val replyToSolutionId: String? = null,
     val replyToAuthorName: String? = null,
     @ServerTimestamp
-    val createdAt: Date? = null
+    val createdAt: Date? = null,
+    // Sorunun bitiş tarihi; Firestore TTL bu tarihte yorumu da siler
+    val expiresAt: Date? = null
 )

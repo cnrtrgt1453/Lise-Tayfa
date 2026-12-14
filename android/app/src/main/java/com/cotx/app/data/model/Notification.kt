@@ -18,5 +18,7 @@ data class Notification(
     @get:PropertyName("isRead") @set:PropertyName("isRead") @field:JvmField
     var isRead: Boolean = false,
     @ServerTimestamp
-    val createdAt: Date? = null
+    val createdAt: Date? = null,
+    // Soruya bağlı bildirimlerde sorunun bitiş tarihi; Firestore TTL bu tarihte bildirimi siler
+    val expiresAt: Date? = null
 )
