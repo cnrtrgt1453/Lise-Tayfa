@@ -58,6 +58,7 @@ fun ProfileScreen(
     onNavigateToLikedUsers: (questionId: String) -> Unit = {},
     onNavigateToBlockedUsers: () -> Unit = {},
     onNavigateToTeacherInfo: () -> Unit = {},
+    onNavigateToStudyLog: () -> Unit = {},
     isAdmin: Boolean = false,
     onNavigateToAdmin: () -> Unit = {},
     onNavigateBack: () -> Unit
@@ -159,6 +160,16 @@ fun ProfileScreen(
                                         onClick = {
                                             showMenu = false
                                             onNavigateToTeacherInfo()
+                                        }
+                                    )
+                                }
+                                if (!displayedUser.isTeacher) {
+                                    DropdownMenuItem(
+                                        text = { Text("Soru Takibi") },
+                                        leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
+                                        onClick = {
+                                            showMenu = false
+                                            onNavigateToStudyLog()
                                         }
                                     )
                                 }
@@ -568,6 +579,33 @@ fun ProfileScreen(
                         about = displayedUser.teacherAbout,
                         socialLinks = displayedUser.socialLinks
                     )
+                }
+            }
+
+            // 2a. Soru çözüm takibi girişi (yalnızca öğrencinin kendi profilinde)
+            if (isOwnProfile && !displayedUser.isTeacher) {
+                item(key = "study_log_entry") {
+                    Card(
+                        onClick = onNavigateToStudyLog,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = appCardColors(),
+                        border = appCardBorder()
+                    ) {
+                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.EditNote, contentDescription = null, tint = PrimaryPurple)
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Soru Takibi", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
+                                Text(
+                                    "Çözdüğün soruları kaydet, günlük ve haftalık toplamlarını gör",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
 

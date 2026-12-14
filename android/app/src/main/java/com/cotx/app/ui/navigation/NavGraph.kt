@@ -324,6 +324,14 @@ fun CotxNavGraph(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
+        composable(Screen.StudyLog.route) {
+            val user = currentUser ?: return@composable
+            com.cotx.app.ui.screens.study.StudyLogScreen(
+                student = user,
+                onNavigateBack = { navController.popBackStack() }
+            )
+        }
+
         composable(Screen.Earnings.route) {
             val user = currentUser ?: return@composable
             com.cotx.app.ui.screens.schedule.EarningsScreen(
@@ -621,6 +629,9 @@ fun CotxNavGraph(
                 },
                 onNavigateToTeacherInfo = {
                     navController.navigate(Screen.TeacherProfileEdit.route)
+                },
+                onNavigateToStudyLog = {
+                    navController.navigate(Screen.StudyLog.route)
                 },
                 isAdmin = isAdmin,
                 onNavigateToAdmin = {

@@ -27,7 +27,7 @@ Her biri için: **Toplanıyor ✓, Paylaşılmıyor, İşleme geçici değil.**
 | Fotoğraflar ve videolar → **Fotoğraflar** | İsteğe bağlı | Uygulama işlevi, **Dolandırıcılık önleme, güvenlik ve uyumluluk** | Profil/soru/çözüm fotoğrafları; öğretmen doğrulama belgesi |
 | Mesajlar → **Diğer uygulama içi mesajlar** | İsteğe bağlı | Uygulama işlevi | Özel mesajlar, genel sohbet |
 | Uygulama etkinliği → **Uygulama etkileşimleri** | Zorunlu | Analiz | Firebase Analytics kullanım istatistikleri |
-| Uygulama etkinliği → **Kullanıcının oluşturduğu diğer içerikler** | İsteğe bağlı | Uygulama işlevi | Sorular, yorumlar, ders talepleri, teklifler, ilanlar, ders programı, şikayetler |
+| Uygulama etkinliği → **Kullanıcının oluşturduğu diğer içerikler** | İsteğe bağlı | Uygulama işlevi | Sorular, yorumlar, ders talepleri, teklifler, ilanlar, ders programı, şikayetler, soru çözüm takibi kayıtları (yalnızca öğrencinin kendisi görür, hesapla silinir) |
 | Cihaz veya diğer kimlikler → **Cihaz veya diğer kimlikler** | Zorunlu | Uygulama işlevi, Analiz, Dolandırıcılık önleme ve güvenlik | Bildirim anahtarı (FCM), Analytics uygulama örneği kimliği, App Check |
 
 **İşaretlenmeyecekler:** Finansal bilgiler (ders ücreti ödeme bilgisi değildir; uygulamada ödeme yok), Sağlık, Kişiler, Takvim (cihaz takvimine erişilmez), Ses, Dosyalar, Web tarama geçmişi, Hassas konum.

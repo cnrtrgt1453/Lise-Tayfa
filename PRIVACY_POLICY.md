@@ -36,6 +36,9 @@ Kullanıcılarımızın çoğu lise öğrencisi olduğu için öğretmen hesapla
 * **İlan** (öğretmen) giriş yapmış herkese açıktır; **başvurular** yalnızca başvuran öğrenci ve ilan sahibi öğretmen tarafından görülür.
 * **Ders programı:** ders zamanı, süresi, ücreti, ders şekli ve not. Yalnızca dersin öğretmeni ve öğrencisi görür.
 
+**Soru çözüm takibi** (öğrenci, isteğe bağlı)
+* Elle girdiğiniz kayıtlar: ders, çözülen soru sayısı, tarih ve isteğe bağlı doğru/yanlış sayısı ile not. Bu kayıtları **yalnızca siz** görebilirsiniz.
+
 **Cihaz ve kullanım verileri**
 * Uygulamanın nasıl kullanıldığını anlamak için Firebase Analytics ile toplanan kullanım istatistikleri ve cihaz bilgileri (ör. uygulama sürümü, cihaz modeli, uygulama örneği kimliği). Bu veriler reklam amacıyla kullanılmaz.
 * Uygulamanın Google Play'den indirilen gerçek uygulama olduğunu doğrulamak için Firebase App Check (Play Integrity) cihaz doğrulaması yapar.
@@ -70,7 +73,7 @@ Verilerinizi **satmıyoruz**, reklam şirketleriyle paylaşmıyoruz ve uygulamad
 | Özel mesajlar | **5 gün** sonra silinir |
 | Genel sohbet | Yalnızca son 50 mesaj tutulur, eskileri silinir |
 | Öğretmen doğrulama belgesi | Retle hemen, onaydan **30 gün** sonra silinir |
-| Profil, ders talepleri, ilanlar, ders programı | Siz silene ya da hesabınızı silene kadar |
+| Profil, ders talepleri, ilanlar, ders programı, soru çözüm takibi kayıtları | Siz silene ya da hesabınızı silene kadar |
 | Şikayetler | cotx yöneticileri inceledikten sonra silinir |
 
 Silme işlemleri uygulama kullanılırken otomatik olarak yapılır; bu nedenle süresi dolan bir kaydın silinmesi kısa bir süre gecikebilir.
@@ -103,6 +106,7 @@ Profil ekranındaki menüden **hesabınızı istediğiniz an silebilirsiniz.** H
 * Gönderdiğiniz özel mesajlar ve sohbet listeniz
 * Bildirimleriniz
 * Ders talepleriniz, ilanlarınız, takviminiz, uygulama dışı öğrencileriniz ve gerçekleşmemiş dersleriniz
+* Soru çözüm takibi kayıtlarınız
 
 Şunlar bir süre daha kalabilir:
 

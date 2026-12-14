@@ -392,6 +392,8 @@ class AuthRepository(
             // E-posta, bildirim token'ı, öğretmen onay belgesi, engel listesi
             step("private") { deleteAll(userRef.collection("private")) },
             step("external_students") { deleteAll(userRef.collection("external_students")) },
+            // Öğrencinin soru çözüm takibi kayıtları
+            step("study_logs") { deleteAll(userRef.collection(StudyLogRepository.COLLECTION)) },
             // Gönderdiğim özel mesajlar, sonra kendi sohbet listem
             step("messages") {
                 val rooms = userRef.collection("conversations").get().await().documents.map { it.id }

@@ -532,6 +532,41 @@ service cloud.firestore {
                               && request.resource.data.createdAt is timestamp;
       }
 
+      // Öğrencinin soru çözüm takibi (elle girilen kayıtlar). Yalnızca sahibi okur ve yazar;
+      // öğretmen hesapları kayıt açamaz. Hesap silinince istemci siler (AuthRepository.purgeUserData).
+      match /study_logs/{logId} {
+        function sl() { return request.resource.data; }
+        function optionalCount(field) {
+          return !sl().keys().hasAny([field])
+            || (sl()[field] is int && sl()[field] >= 0 && sl()[field] <= 2000);
+        }
+        function validStudyLog() {
+          return sl().keys().hasAll(['subject', 'solved', 'date', 'createdAt'])
+            && sl().keys().hasOnly(['subject', 'solved', 'correct', 'wrong', 'note', 'date', 'createdAt', 'updatedAt'])
+            && requiredString(sl(), 'subject', 1, 40)
+            && sl().solved is int && sl().solved >= 1 && sl().solved <= 2000
+            && optionalCount('correct') && optionalCount('wrong')
+            && sl().get('correct', 0) + sl().get('wrong', 0) <= sl().solved
+            && optionalString(sl(), 'note', 300)
+            && sl().date is timestamp
+            && sl().date > timestamp.date(2020, 1, 1)
+            && sl().date < request.time + duration.value(1, 'd')
+            && sl().createdAt is timestamp;
+        }
+        allow read, delete: if request.auth != null && request.auth.uid == userId;
+        allow create: if request.auth != null
+                      && request.auth.uid == userId
+                      && roleOf(userId) != 'teacher'
+                      && validStudyLog()
+                      && sl().createdAt == request.time
+                      && !sl().keys().hasAny(['updatedAt']);
+        allow update: if request.auth != null
+                      && request.auth.uid == userId
+                      && validStudyLog()
+                      && sl().createdAt == resource.data.createdAt
+                      && sl().updatedAt == request.time;
+      }
+
       // Kullanıcının sohbet kutusu (conversations)
       // - Sahibi okuyabilir, silebilir, güncelleyebilir (okundu işaretleme vb.)
       // - Sohbetin diğer katılımcısı, mesaj gönderirken alıcının listesine
