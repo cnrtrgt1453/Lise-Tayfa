@@ -68,6 +68,16 @@ object LessonConstants {
     const val MAX_DAYS_BACK = 30
 
     fun feeRange(min: Int, max: Int) = if (min == max) "$min ₺/saat" else "$min–$max ₺/saat"
+
+    /** Saatlik ücretten bir dersin toplam ücreti (en yakın liraya yuvarlanır; kurallar da aynı hesabı kabul eder) */
+    fun lessonFee(hourlyFee: Int, durationMinutes: Int): Int = (hourlyFee * durationMinutes + 30) / 60
+
+    /** Ders kaydının "online" ya da "yüz yüze" olması gerekir; "ikisi de" olan talep/ilanda online sayılır */
+    fun sessionMode(mode: String) = if (mode == MODE_FACE_TO_FACE) MODE_FACE_TO_FACE else MODE_ONLINE
+
+    /** Ret açıklamasının sınırları (kurallarla aynı) */
+    const val DECLINE_REASON_MIN = 3
+    const val DECLINE_REASON_MAX = 300
 }
 
 data class LessonRequest(
@@ -99,7 +109,10 @@ data class LessonOffer(
     val hourlyFee: Int = 0,
     val message: String = "",
     val status: String = LessonConstants.STATUS_PENDING,
-    val createdAt: Date? = null
+    val createdAt: Date? = null,
+    /** İsteğe bağlı: öğretmenin önerdiği tek seferlik ders zamanı. Öğrenci kabul edince ders kesinleşir. */
+    val proposedStartAt: Date? = null,
+    val proposedDurationMinutes: Int = 0
 )
 
 data class LessonListing(
@@ -154,7 +167,11 @@ data class Lesson(
     val createdAt: Date? = null,
     /** Uygulama dışı öğrenciyle ders: öğretmen kendi takibi için ekler; onay/bildirim yok, studentId boş */
     val external: Boolean = false,
-    val externalStudentId: String = ""
+    val externalStudentId: String = "",
+    /** Kabul edilen bir teklifin önerdiği tarihten oluşan derste talebin kimliği (belge kimliğiyle aynı) */
+    val requestId: String = "",
+    /** Öğrencinin daveti reddederken yazdığı açıklama */
+    val declineReason: String = ""
 ) {
     @get:com.google.firebase.firestore.Exclude
     val endAt: Date? get() = startAt?.let { Date(it.time + durationMinutes * 60_000L) }

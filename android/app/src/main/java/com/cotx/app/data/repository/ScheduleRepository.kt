@@ -141,19 +141,32 @@ class ScheduleRepository(
         lessons.document(lessonId).get().await().toObject(Lesson::class.java)
     }
 
-    /** Öğrenci daveti kabul ya da reddeder */
-    suspend fun respond(lesson: Lesson, accept: Boolean, student: User): Result<Unit> = runCatching {
-        val status = if (accept) LessonConstants.LESSON_ACCEPTED else LessonConstants.LESSON_DECLINED
-        lessons.document(lesson.id).update(
-            mapOf("status" to status, "updatedAt" to FieldValue.serverTimestamp())
-        ).await()
+    /** Öğrenci daveti kabul eder ya da açıklama yazarak reddeder (açıklama zorunlu; kurallar da denetler) */
+    suspend fun respond(lesson: Lesson, accept: Boolean, student: User, declineReason: String = ""): Result<Unit> = runCatching {
+        val reason = declineReason.trim()
+        if (!accept) {
+            require(reason.length >= LessonConstants.DECLINE_REASON_MIN) { "Neden katılamayacağını kısaca yaz." }
+            require(reason.length <= LessonConstants.DECLINE_REASON_MAX) {
+                "Açıklama en fazla ${LessonConstants.DECLINE_REASON_MAX} karakter olabilir."
+            }
+        }
+        val updates = if (accept) {
+            mapOf("status" to LessonConstants.LESSON_ACCEPTED, "updatedAt" to FieldValue.serverTimestamp())
+        } else {
+            mapOf(
+                "status" to LessonConstants.LESSON_DECLINED,
+                "declineReason" to reason,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        }
+        lessons.document(lesson.id).update(updates).await()
         val whenText = formatDateTime(lesson.startAt)
         if (accept) {
             notify(lesson.teacherId, student, LessonConstants.NOTIF_LESSON_ACCEPTED, lesson.id,
                 "${student.displayName} $whenText tarihli ${lesson.subject} dersini kabul etti ✅")
         } else {
             notify(lesson.teacherId, student, LessonConstants.NOTIF_LESSON_DECLINED, lesson.id,
-                "${student.displayName} $whenText tarihli ${lesson.subject} dersine katılamayacak.")
+                "${student.displayName} $whenText tarihli ${lesson.subject} dersine katılamayacak: \"${reason.take(150)}\"")
         }
     }
 

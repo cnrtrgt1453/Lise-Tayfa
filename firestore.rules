@@ -828,11 +828,22 @@ service cloud.firestore {
         function parentRequest() {
           return get(/databases/$(database)/documents/lesson_requests/$(requestId)).data;
         }
+        // İsteğe bağlı önerilen ders zamanı: ya hiç yok (null / 0) ya da ileri bir tarih ve geçerli süre
+        function validProposal(d) {
+          let start = d.get('proposedStartAt', null);
+          let dur = d.get('proposedDurationMinutes', 0);
+          return (start == null && dur == 0)
+            || (start is timestamp
+                && start > request.time
+                && start < request.time + duration.value(366, 'd')
+                && dur is int && dur >= 15 && dur <= 300);
+        }
         function validOffer(d) {
           return d.hourlyFee is int && d.hourlyFee >= 0 && d.hourlyFee <= 100000
             && requiredString(d, 'message', 1, 500)
             && optionalString(d, 'teacherName', 100)
-            && photoOk(d, 'teacherPhotoUrl');
+            && photoOk(d, 'teacherPhotoUrl')
+            && validProposal(d);
         }
         function offerChangedKeys() {
           return request.resource.data.diff(resource.data).affectedKeys();
@@ -845,7 +856,7 @@ service cloud.firestore {
                       && isVerifiedTeacher()
                       && verifiedEmail()
                       && request.resource.data.keys().hasOnly(['teacherId', 'teacherName', 'teacherPhotoUrl', 'hourlyFee',
-                           'message', 'status', 'createdAt'])
+                           'message', 'status', 'createdAt', 'proposedStartAt', 'proposedDurationMinutes'])
                       && parentRequest().status == 'open'
                       && request.resource.data.teacherId == teacherId
                       && request.resource.data.status == 'pending'
@@ -857,7 +868,8 @@ service cloud.firestore {
           (request.auth.uid == teacherId
             && isVerifiedTeacher()
             && parentRequest().status == 'open'
-            && offerChangedKeys().hasOnly(['hourlyFee', 'message', 'teacherName', 'teacherPhotoUrl'])
+            && offerChangedKeys().hasOnly(['hourlyFee', 'message', 'teacherName', 'teacherPhotoUrl',
+                                           'proposedStartAt', 'proposedDurationMinutes'])
             && validOffer(request.resource.data)
             && nameUnchangedOrOk('teacherName')) ||
           // Talep sahibi: reddeder ya da (talep aynı batch'te bu öğretmenle "matched" olurken) kabul eder
@@ -1017,6 +1029,50 @@ service cloud.firestore {
           && requiredString(d, 'studentName', 1, 100)
           && d.status == 'accepted';
       }
+      // Teklif kabulünden oluşan ders: öğrenci, ileri bir tarih öneren teklifi kabul ederken aynı batch'te
+      // dersi "accepted" olarak oluşturur. Belge kimliği talep kimliğidir; tüm alanlar talep ve tekliften gelir.
+      function offerLessonKeys() {
+        return lessonKeys().concat(['requestId']);
+      }
+      function validOfferLesson(d) {
+        return d.keys().hasOnly(offerLessonKeys()) && d.keys().hasAll(offerLessonKeys())
+          && d.id == lessonId
+          && d.requestId == lessonId
+          && d.studentId == request.auth.uid
+          && d.teacherId is string && d.teacherId.size() > 0
+          && d.status == 'accepted'
+          && d.note == ''
+          && d.seriesId == ''
+          && d.cancelledBy == ''
+          && d.createdAt == request.time
+          && d.updatedAt == request.time
+          && d.startAt is timestamp && d.startAt > request.time
+          && validTime(d)
+          && d.fee is int
+          && requiredString(d, 'studentName', 0, 100) && nameOk(d, 'studentName')
+          && requiredString(d, 'studentPhotoUrl', 0, maxPhoto()) && photoOk(d, 'studentPhotoUrl')
+          && exists(/databases/$(database)/documents/lesson_requests/$(lessonId))
+          && offerLessonMatches(d,
+               get(/databases/$(database)/documents/lesson_requests/$(lessonId)).data,
+               getAfter(/databases/$(database)/documents/lesson_requests/$(lessonId)).data,
+               getAfter(/databases/$(database)/documents/lesson_requests/$(lessonId)/offers/$(d.teacherId)).data);
+      }
+      // Ders alanları, kabulden önceki talep, kabulden sonraki talep ve kabul edilen teklifle örtüşmeli
+      function offerLessonMatches(d, reqBefore, reqAfter, offer) {
+        return reqBefore.studentId == request.auth.uid
+          && reqBefore.status == 'open'
+          && reqAfter.status == 'matched'
+          && reqAfter.acceptedTeacherId == d.teacherId
+          && offer.status == 'accepted'
+          && offer.get('proposedStartAt', null) == d.startAt
+          && offer.get('proposedDurationMinutes', 0) == d.durationMinutes
+          && d.fee * 60 > offer.hourlyFee * d.durationMinutes - 30
+          && d.fee * 60 <= offer.hourlyFee * d.durationMinutes + 30
+          && d.teacherName == offer.get('teacherName', '')
+          && d.teacherPhotoUrl == offer.get('teacherPhotoUrl', '')
+          && d.subject == reqBefore.subject
+          && d.lessonMode == (reqBefore.lessonMode == 'face_to_face' ? 'face_to_face' : 'online');
+      }
       function isExternalLesson() { return resource.data.get('external', false) == true; }
       function isLessonTeacher() { return request.auth.uid == resource.data.teacherId; }
       function isLessonStudent() { return request.auth.uid == resource.data.studentId; }
@@ -1027,7 +1083,8 @@ service cloud.firestore {
       allow read: if request.auth != null
                   && (resource.data.teacherId == request.auth.uid || resource.data.studentId == request.auth.uid);
 
-      allow create: if request.auth != null
+      allow create: if (request.auth != null && validOfferLesson(request.resource.data))
+                    || request.auth != null
                     && isVerifiedTeacher()
                     && ((validLesson(request.resource.data)
                           && exists(/databases/$(database)/documents/lesson_contacts/$(roomOf(request.auth.uid, request.resource.data.studentId))))
@@ -1036,10 +1093,12 @@ service cloud.firestore {
       allow update: if request.auth != null
                     && request.resource.data.updatedAt == request.time
                     && (
-                      // Öğrenci daveti kabul ya da reddeder
-                      (isLessonStudent() && fromStatus('invited')
-                        && (toStatus('accepted') || toStatus('declined'))
+                      // Öğrenci daveti kabul eder ya da açıklama yazarak reddeder (açıklama zorunlu)
+                      (isLessonStudent() && fromStatus('invited') && toStatus('accepted')
                         && lessonChanged().hasOnly(['status', 'updatedAt']))
+                      || (isLessonStudent() && fromStatus('invited') && toStatus('declined')
+                        && lessonChanged().hasOnly(['status', 'declineReason', 'updatedAt'])
+                        && requiredString(request.resource.data, 'declineReason', 3, 300))
                       // İptal: öğrenci kabul ettiği dersi, öğretmen bekleyen ya da kabul edilmiş dersi
                       || (((isLessonStudent() && fromStatus('accepted'))
                             || (isLessonTeacher() && (fromStatus('invited') || fromStatus('accepted'))))

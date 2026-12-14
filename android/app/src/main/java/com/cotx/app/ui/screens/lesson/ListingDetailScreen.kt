@@ -44,7 +44,8 @@ fun ListingDetailScreen(
     onNavigateToProfile: (userId: String) -> Unit,
     onNavigateToDM: (userId: String, name: String) -> Unit,
     onEdit: (listingId: String) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onScheduleLesson: (studentId: String) -> Unit = {}
 ) {
     val repository = remember { LessonRepository() }
     val scope = rememberCoroutineScope()
@@ -58,6 +59,7 @@ fun ListingDetailScreen(
     var busy by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var applicationToAccept by remember { mutableStateOf<ListingApplication?>(null) }
 
     val isOwner = listing?.teacherId == viewer.uid
 
@@ -158,17 +160,14 @@ fun ListingDetailScreen(
                         applications = applications,
                         busy = busy,
                         onOpenProfile = onNavigateToProfile,
-                        onAccept = { app ->
-                            runAction("Başvuru kabul edildi") {
-                                repository.setApplicationStatus(l, app, LessonConstants.STATUS_ACCEPTED, viewer)
-                            }
-                        },
+                        onAccept = { app -> applicationToAccept = app },
                         onReject = { app ->
                             runAction("Başvuru reddedildi") {
                                 repository.setApplicationStatus(l, app, LessonConstants.STATUS_REJECTED, viewer)
                             }
                         },
-                        onMessage = { app -> onNavigateToDM(app.studentId, app.studentName) }
+                        onMessage = { app -> onNavigateToDM(app.studentId, app.studentName) },
+                        onSchedule = if (viewer.teacherVerified) { { app -> onScheduleLesson(app.studentId) } } else null
                     )
                     viewer.isTeacher -> Text(
                         "Öğretmen hesapları ilanlara başvuramaz.",
@@ -185,6 +184,21 @@ fun ListingDetailScreen(
                 }
             }
         }
+    }
+
+    applicationToAccept?.let { app ->
+        val l = listing
+        if (l != null) AcceptApplicationDialog(
+            listing = l,
+            application = app,
+            onDismiss = { applicationToAccept = null },
+            onConfirm = { slot, subject ->
+                applicationToAccept = null
+                runAction(if (slot != null) "Başvuru kabul edildi, ders daveti gönderildi 📅" else "Başvuru kabul edildi. Mesaj kutunda sohbet açıldı.") {
+                    repository.setApplicationStatus(l, app, LessonConstants.STATUS_ACCEPTED, viewer, slot, subject)
+                }
+            }
+        )
     }
 
     if (confirmDelete) {
@@ -258,7 +272,7 @@ private fun StudentApplySection(
                 Text(myApplication.message, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     when (myApplication.status) {
-                        LessonConstants.STATUS_ACCEPTED -> "Öğretmen başvurunu kabul etti. Mesajlaşarak ders gününü belirleyebilirsiniz."
+                        LessonConstants.STATUS_ACCEPTED -> "Öğretmen başvurunu kabul etti. Ders daveti gelirse Derslerim'den onaylayabilirsin; ders gününü mesajlaşarak da belirleyebilirsiniz."
                         LessonConstants.STATUS_REJECTED -> "Öğretmen bu başvuruyu kabul etmedi."
                         else -> "Öğretmen başvurunu inceleyecek. Bu sırada ona mesaj da gönderebilirsin."
                     },
@@ -318,7 +332,8 @@ private fun OwnerApplicationsSection(
     onOpenProfile: (String) -> Unit,
     onAccept: (ListingApplication) -> Unit,
     onReject: (ListingApplication) -> Unit,
-    onMessage: (ListingApplication) -> Unit
+    onMessage: (ListingApplication) -> Unit,
+    onSchedule: ((ListingApplication) -> Unit)?
 ) {
     SectionTitle("Başvurular (${applications.size})")
     if (applications.isEmpty()) {
@@ -350,6 +365,9 @@ private fun OwnerApplicationsSection(
                         Text("Mesaj")
                     }
                     Spacer(Modifier.weight(1f))
+                    if (app.status == LessonConstants.STATUS_ACCEPTED && onSchedule != null) {
+                        ScheduleShortcutButton(onClick = { onSchedule(app) })
+                    }
                     if (app.status == LessonConstants.STATUS_PENDING) {
                         TextButton(onClick = { onReject(app) }, enabled = !busy) { Text("Reddet") }
                         Button(
@@ -362,4 +380,52 @@ private fun OwnerApplicationsSection(
             }
         }
     }
+}
+
+/** Başvuruyu kabul ederken öğretmen isteğe bağlı olarak tek seferlik ders zamanı önerir */
+@Composable
+private fun AcceptApplicationDialog(
+    listing: LessonListing,
+    application: ListingApplication,
+    onDismiss: () -> Unit,
+    onConfirm: (slot: com.cotx.app.data.repository.LessonRepository.ProposedSlot?, subject: String) -> Unit
+) {
+    var slot by remember { mutableStateOf<com.cotx.app.data.repository.LessonRepository.ProposedSlot?>(null) }
+    var subject by remember { mutableStateOf(listing.subjects.firstOrNull().orEmpty()) }
+    val slotInvalid = slot?.let { it.startAt.time <= System.currentTimeMillis() } ?: false
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Başvuruyu kabul et", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState())
+            ) {
+                Text("${application.studentName.ifEmpty { "Öğrenci" }} ile mesaj kutunuzda bir sohbet açılır.")
+                ProposedSlotPicker(
+                    initialStart = null,
+                    initialDuration = 60,
+                    title = "Ders daveti gönder",
+                    hint = "Tek seferlik ders için zaman seç; öğrenci Derslerim'den kabul ederse ders iki tarafın programına eklenir. Düzenli dersleri anlaştıktan sonra planla.",
+                    onChange = { slot = it }
+                )
+                if (slot != null && listing.subjects.size > 1) {
+                    SingleChipRow(options = listing.subjects, selected = subject, edgePadding = 0.dp) { subject = it }
+                }
+                if (slot != null) {
+                    Text(
+                        "Ders ücreti: ${LessonConstants.lessonFee(listing.hourlyFee, slot!!.durationMinutes)} ₺",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(slot, subject) }, enabled = !slotInvalid && (slot == null || subject.isNotBlank())) {
+                Text("Kabul et", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Vazgeç") } }
+    )
 }

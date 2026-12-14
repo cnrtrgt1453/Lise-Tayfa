@@ -382,7 +382,8 @@ fun CotxNavGraph(
                 viewer = user,
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
                 onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onScheduleLesson = { navController.navigate(Screen.ScheduleLesson.createRoute(studentId = it)) }
             )
         }
 
@@ -438,7 +439,8 @@ fun CotxNavGraph(
                 onNavigateToProfile = { navController.navigate(Screen.Profile.createRoute(it)) },
                 onNavigateToDM = { id, name -> navController.navigate(Screen.DirectMessage.createRoute(id, name)) },
                 onEdit = { navController.navigate(Screen.ListingForm.createRoute(it)) },
-                onNavigateBack = { navController.popBackStack() }
+                onNavigateBack = { navController.popBackStack() },
+                onScheduleLesson = { navController.navigate(Screen.ScheduleLesson.createRoute(studentId = it)) }
             )
         }
 

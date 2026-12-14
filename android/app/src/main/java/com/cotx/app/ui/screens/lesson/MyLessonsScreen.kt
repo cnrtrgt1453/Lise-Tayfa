@@ -71,6 +71,7 @@ fun MyLessonsScreen(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var busyId by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, Lesson>?>(null) } // ("cancel" | "delete", ders)
+    var declining by remember { mutableStateOf<Lesson?>(null) }
 
     // Form ekranından dönünce tazele
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -128,6 +129,16 @@ fun MyLessonsScreen(
                 .onFailure { Toast.makeText(context, "İşlem yapılamadı. Bağlantını kontrol edip tekrar dene.", Toast.LENGTH_LONG).show() }
             busyId = null
         }
+    }
+
+    declining?.let { lesson ->
+        DeclineReasonDialog(
+            onDismiss = { declining = null },
+            onConfirm = { reason ->
+                declining = null
+                run(lesson, { repository.respond(lesson, false, viewer, reason) }, "Davet reddedildi, açıklaman öğretmene iletildi.")
+            }
+        )
     }
 
     Scaffold(
@@ -198,7 +209,7 @@ fun MyLessonsScreen(
                                 onOpenProfile = onNavigateToProfile,
                                 onMessage = onNavigateToDM,
                                 onAccept = { run(lesson, { repository.respond(lesson, true, viewer) }, "Ders kabul edildi.") },
-                                onDecline = { run(lesson, { repository.respond(lesson, false, viewer) }, "Davet reddedildi.") },
+                                onDecline = { declining = lesson },
                                 onCancel = { confirm = "cancel" to lesson },
                                 onDelete = { confirm = "delete" to lesson },
                                 onReschedule = { onReschedule(lesson.id) },
@@ -438,6 +449,13 @@ private fun LessonSessionCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (status == LessonConstants.LESSON_DECLINED && lesson.declineReason.isNotBlank()) {
+                        Text(
+                            "Ret nedeni: ${lesson.declineReason}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (status == LessonConstants.LESSON_CANCELLED && lesson.cancelledBy.isNotEmpty()) {

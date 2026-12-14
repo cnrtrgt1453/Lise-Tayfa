@@ -7,9 +7,11 @@ import com.cotx.app.data.model.LessonRequest
 import com.cotx.app.data.model.ListingApplication
 import com.cotx.app.data.model.User
 import com.cotx.app.util.ExamSubjectHelper
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
+import java.util.Date
 
 /**
  * Özel ders talepleri, teklifler, öğretmen ilanları ve başvurular (v2 Aşama 3).
@@ -121,17 +123,42 @@ class LessonRepository(
         offers(requestId).document(teacherId).get().await().toObject(LessonOffer::class.java)
     }
 
-    /** Yeni teklif verir ya da bekleyen teklifi günceller; yeni teklifte öğrenciye bildirim gider */
-    suspend fun submitOffer(request: LessonRequest, teacher: User, hourlyFee: Int, message: String): Result<Unit> = runCatching {
+    /** Tek seferlik ders için önerilen zaman (teklifte ya da başvuru kabulünde) */
+    data class ProposedSlot(val startAt: Date, val durationMinutes: Int)
+
+    fun validateSlot(slot: ProposedSlot?, now: Date = Date()): String? = when {
+        slot == null -> null
+        slot.startAt.time <= now.time -> "Ders zamanı ileri bir tarih olmalı."
+        slot.startAt.time > now.time + LessonConstants.MAX_DAYS_AHEAD * ScheduleRepository.DAY_MS ->
+            "Ders en fazla 1 yıl sonrasına planlanabilir."
+        slot.durationMinutes !in 15..300 -> "Süre geçersiz."
+        else -> null
+    }
+
+    /**
+     * Yeni teklif verir ya da bekleyen teklifi günceller; yeni teklifte öğrenciye bildirim gider.
+     * slot doluysa teklif tek seferlik bir ders zamanı önerir: öğrenci kabul edince ders iki tarafın
+     * programına kesinleşmiş olarak eklenir.
+     */
+    suspend fun submitOffer(
+        request: LessonRequest,
+        teacher: User,
+        hourlyFee: Int,
+        message: String,
+        slot: ProposedSlot? = null
+    ): Result<Unit> = runCatching {
         require(hourlyFee in 0..LessonConstants.MAX_FEE) { "Ücret 0 ile ${LessonConstants.MAX_FEE} ₺ arasında olmalı." }
         require(message.trim().isNotEmpty()) { "Öğrenciye kısa bir mesaj yaz." }
+        validateSlot(slot)?.let { throw IllegalArgumentException(it) }
         val ref = offers(request.id).document(teacher.uid)
         val existing = ref.get().await()
         val fields = mapOf(
             "hourlyFee" to hourlyFee,
             "message" to message.trim().take(500),
             "teacherName" to teacher.displayName.take(100),
-            "teacherPhotoUrl" to teacher.photoUrl
+            "teacherPhotoUrl" to teacher.photoUrl,
+            "proposedStartAt" to slot?.let { Timestamp(it.startAt) },
+            "proposedDurationMinutes" to (slot?.durationMinutes ?: 0)
         )
         if (existing.exists()) {
             ref.update(fields).await()
@@ -143,9 +170,10 @@ class LessonRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+            val slotText = slot?.let { " (${ScheduleRepository.formatDateTime(it.startAt)})" }.orEmpty()
             notify(
                 to = request.studentId, from = teacher, type = LessonConstants.NOTIF_OFFER, targetId = request.id,
-                message = "${teacher.displayName} \"${request.topic.take(40)}\" talebine $hourlyFee ₺/saat teklif verdi 📚"
+                message = "${teacher.displayName} \"${request.topic.take(40)}\" talebine $hourlyFee ₺/saat teklif verdi$slotText 📚"
             )
         }
     }
@@ -157,8 +185,11 @@ class LessonRepository(
     /**
      * Öğrenci teklifi kabul eder: talep "matched" olur, teklif "accepted" olur ve öğretmenin
      * öğrenciye yazabilmesi için iletişim izni açılır (hepsi tek batch'te; kurallar bunu birlikte doğrular).
+     * Teklif ileri bir ders zamanı önerdiyse aynı batch'te ders de "kabul edildi" olarak oluşur
+     * (belge kimliği = talep kimliği). Sonra iki tarafın mesaj kutusunda sohbet açılır.
+     * Ders oluştuysa true döner.
      */
-    suspend fun acceptOffer(request: LessonRequest, offer: LessonOffer, student: User): Result<Unit> = runCatching {
+    suspend fun acceptOffer(request: LessonRequest, offer: LessonOffer, student: User): Result<Boolean> = runCatching {
         val roomId = ChatRepository().getRoomId(student.uid, offer.teacherId)
         val contactExists = contactRef(roomId).get().await().exists()
         val batch = firestore.batch()
@@ -168,11 +199,43 @@ class LessonRepository(
             )
             .update(offers(request.id).document(offer.teacherId), "status", LessonConstants.STATUS_ACCEPTED)
         if (!contactExists) batch.set(contactRef(roomId), contactData(student.uid, offer.teacherId))
+
+        val start = offer.proposedStartAt
+        val createLesson = start != null && start.time > System.currentTimeMillis() && offer.proposedDurationMinutes in 15..300
+        if (createLesson) {
+            batch.set(
+                firestore.collection(ScheduleRepository.LESSONS).document(request.id),
+                mapOf(
+                    "id" to request.id,
+                    "requestId" to request.id,
+                    "teacherId" to offer.teacherId,
+                    "teacherName" to offer.teacherName,
+                    "teacherPhotoUrl" to offer.teacherPhotoUrl,
+                    "studentId" to student.uid,
+                    "studentName" to student.displayName.take(100),
+                    "studentPhotoUrl" to student.photoUrl,
+                    "subject" to request.subject,
+                    "startAt" to Timestamp(start!!),
+                    "durationMinutes" to offer.proposedDurationMinutes,
+                    "fee" to LessonConstants.lessonFee(offer.hourlyFee, offer.proposedDurationMinutes),
+                    "lessonMode" to LessonConstants.sessionMode(request.lessonMode),
+                    "note" to "",
+                    "status" to LessonConstants.LESSON_ACCEPTED,
+                    "seriesId" to "",
+                    "cancelledBy" to "",
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            )
+        }
         batch.commit().await()
+        ChatRepository(firestore).openConversation(student, offer.teacherId, offer.teacherName, offer.teacherPhotoUrl)
+        val lessonText = if (createLesson) " Ders ${ScheduleRepository.formatDateTime(start)} için programınıza eklendi 📅" else " Artık mesajlaşabilirsiniz."
         notify(
             to = offer.teacherId, from = student, type = LessonConstants.NOTIF_OFFER_ACCEPTED, targetId = request.id,
-            message = "${student.displayName} \"${request.topic.take(40)}\" talebi için teklifini kabul etti 🎉 Artık mesajlaşabilirsiniz."
+            message = "${student.displayName} \"${request.topic.take(40)}\" talebi için teklifini kabul etti 🎉$lessonText"
         )
+        createLesson
     }
 
     suspend fun rejectOffer(requestId: String, teacherId: String): Result<Unit> = runCatching {
@@ -294,19 +357,48 @@ class LessonRepository(
         applications(listingId).document(studentId).delete().await()
     }
 
+    /**
+     * Öğretmen başvuruyu kabul ya da reddeder. Kabulde iki tarafın mesaj kutusunda sohbet açılır;
+     * slot doluysa öğrenciye o zaman için tek seferlik ders daveti de gider (öğrenci Derslerim'de
+     * kabul eder ya da açıklamayla reddeder).
+     */
     suspend fun setApplicationStatus(
         listing: LessonListing,
         application: ListingApplication,
         status: String,
-        teacher: User
+        teacher: User,
+        slot: ProposedSlot? = null,
+        subject: String = listing.subjects.firstOrNull().orEmpty()
     ): Result<Unit> = runCatching {
+        if (status == LessonConstants.STATUS_ACCEPTED) validateSlot(slot)?.let { throw IllegalArgumentException(it) }
         applications(listing.id).document(application.studentId).update("status", status).await()
-        if (status == LessonConstants.STATUS_ACCEPTED) {
-            notify(
-                to = application.studentId, from = teacher, type = LessonConstants.NOTIF_APPLICATION_ACCEPTED, targetId = listing.id,
-                message = "${teacher.displayName} \"${listing.title.take(40)}\" ilanına başvurunu kabul etti 🎉 Mesajlaşmaya başlayabilirsiniz."
-            )
+        if (status != LessonConstants.STATUS_ACCEPTED) return@runCatching
+
+        ChatRepository(firestore).openConversation(teacher, application.studentId, application.studentName, application.studentPhotoUrl)
+        var invited = false
+        if (slot != null) {
+            ScheduleRepository(firestore).inviteLessons(
+                teacher,
+                ScheduleRepository.LessonDraft(
+                    studentId = application.studentId,
+                    studentName = application.studentName,
+                    studentPhotoUrl = application.studentPhotoUrl,
+                    subject = subject,
+                    startAt = slot.startAt,
+                    durationMinutes = slot.durationMinutes,
+                    fee = LessonConstants.lessonFee(listing.hourlyFee, slot.durationMinutes),
+                    lessonMode = LessonConstants.sessionMode(listing.lessonMode),
+                    note = "",
+                    repeatWeeks = 1
+                )
+            ).onSuccess { invited = true }
+                .onFailure { e -> throw IllegalArgumentException("Başvuru kabul edildi ama ders daveti gönderilemedi: ${e.message ?: "tekrar dene"}") }
         }
+        val tail = if (invited) " Ders davetini Derslerim'den onayla 📅" else " Mesajlaşmaya başlayabilirsiniz."
+        notify(
+            to = application.studentId, from = teacher, type = LessonConstants.NOTIF_APPLICATION_ACCEPTED, targetId = listing.id,
+            message = "${teacher.displayName} \"${listing.title.take(40)}\" ilanına başvurunu kabul etti 🎉$tail"
+        )
     }
 
     // ---------------- İletişim izni ----------------

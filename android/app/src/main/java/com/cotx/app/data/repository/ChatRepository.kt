@@ -2,7 +2,9 @@ package com.cotx.app.data.repository
 
 import com.cotx.app.data.model.ChatConversation
 import com.cotx.app.data.model.ChatMessage
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.CoroutineScope
@@ -251,6 +253,47 @@ class ChatRepository(
             cleanupExpiredPrivateMessages(roomId)
         }
     }
+
+    /**
+     * İki tarafın mesaj kutusunda (henüz mesajı olmayan) bir sohbet açar: teklif/başvuru kabul
+     * edildiğinde kullanılır. Var olan sohbetin son mesajına dokunmaz (merge), yalnızca öne taşır.
+     * Karşı tarafın kaydı kurallarla doğrulanır (öğretmen-öğrenci iletişim izni, engelleme).
+     */
+    suspend fun openConversation(
+        me: com.cotx.app.data.model.User,
+        otherId: String,
+        otherName: String,
+        otherPhotoUrl: String
+    ): Result<Unit> = runCatching {
+        val roomId = getRoomId(me.uid, otherId)
+        val now = FieldValue.serverTimestamp()
+        val batch = firestore.batch()
+        batch.set(
+            firestore.collection("users").document(me.uid).collection("conversations").document(roomId),
+            mapOf(
+                "chatRoomId" to roomId,
+                "otherUserId" to otherId,
+                "otherUserName" to otherName,
+                "otherUserPhotoUrl" to otherPhotoUrl,
+                "lastMessageTime" to now
+            ),
+            SetOptions.merge()
+        )
+        batch.set(
+            firestore.collection("users").document(otherId).collection("conversations").document(roomId),
+            mapOf(
+                "chatRoomId" to roomId,
+                "otherUserId" to me.uid,
+                "otherUserName" to me.displayName,
+                "otherUserPhotoUrl" to me.photoUrl,
+                "isRead" to false,
+                "lastMessageTime" to now
+            ),
+            SetOptions.merge()
+        )
+        batch.commit().await()
+        Unit
+    }.onFailure { e -> android.util.Log.w("ChatRepository", "openConversation: ${e.message}") }
 
     /**
      * Mark a specific 1-on-1 conversation as read

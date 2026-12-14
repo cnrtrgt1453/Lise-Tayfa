@@ -42,7 +42,8 @@ fun LessonRequestDetailScreen(
     viewer: User,
     onNavigateToProfile: (userId: String) -> Unit,
     onNavigateToDM: (userId: String, name: String) -> Unit,
-    onNavigateBack: () -> Unit
+    onNavigateBack: () -> Unit,
+    onScheduleLesson: (studentId: String) -> Unit = {}
 ) {
     val repository = remember { LessonRepository() }
     val scope = rememberCoroutineScope()
@@ -166,13 +167,14 @@ fun LessonRequestDetailScreen(
                         myOffer = myOffer,
                         viewerId = viewer.uid,
                         busy = busy,
-                        onSubmit = { fee, msg ->
+                        onSubmit = { fee, msg, slot ->
                             runAction(if (myOffer == null) "Teklifin gönderildi" else "Teklifin güncellendi") {
-                                repository.submitOffer(r, viewer, fee, msg)
+                                repository.submitOffer(r, viewer, fee, msg, slot)
                             }
                         },
                         onWithdraw = { runAction("Teklifin geri çekildi") { repository.withdrawOffer(r.id, viewer.uid) } },
-                        onMessage = { onNavigateToDM(r.studentId, r.studentName) }
+                        onMessage = { onNavigateToDM(r.studentId, r.studentName) },
+                        onSchedule = if (viewer.teacherVerified) { { onScheduleLesson(r.studentId) } } else null
                     )
                 }
             }
@@ -184,16 +186,34 @@ fun LessonRequestDetailScreen(
             onDismissRequest = { offerToAccept = null },
             title = { Text("Teklifi kabul et", fontWeight = FontWeight.Bold) },
             text = {
+                val start = offer.proposedStartAt
+                val slotText = if (start != null && start.after(java.util.Date())) {
+                    " Ders ${com.cotx.app.data.repository.ScheduleRepository.formatDateTime(start)} (${offer.proposedDurationMinutes} dk) için iki tarafın programına da eklenir."
+                } else ""
                 Text(
                     "${offer.teacherName} öğretmenin ${offer.hourlyFee} ₺/saat teklifini kabul edeceksin. Talep kapanır ve diğer öğretmenler artık teklif veremez. " +
-                        "Öğretmen sana mesaj atabilir hâle gelir."
+                        "Mesaj kutunda öğretmenle bir sohbet açılır.$slotText"
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
                     val r = request ?: return@TextButton
                     offerToAccept = null
-                    runAction("Teklif kabul edildi 🎉 Öğretmenle mesajlaşabilirsin.") { repository.acceptOffer(r, offer, viewer) }
+                    busy = true
+                    scope.launch {
+                        repository.acceptOffer(r, offer, viewer)
+                            .onSuccess { lessonCreated ->
+                                Toast.makeText(
+                                    context,
+                                    if (lessonCreated) "Teklif kabul edildi 🎉 Ders Derslerim'e eklendi."
+                                    else "Teklif kabul edildi 🎉 Öğretmenle mesajlaşabilirsin.",
+                                    Toast.LENGTH_LONG
+                                ).show()
+                                reloadKey++
+                            }
+                            .onFailure { Toast.makeText(context, "İşlem yapılamadı. Tekrar dene.", Toast.LENGTH_LONG).show() }
+                        busy = false
+                    }
                 }) { Text("Kabul et", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { offerToAccept = null }) { Text("Vazgeç") } }
@@ -294,6 +314,9 @@ private fun OwnerOffersSection(
                     Text("${offer.hourlyFee} ₺/saat", fontWeight = FontWeight.Black, color = PrimaryPurple)
                 }
                 Text(offer.message, style = MaterialTheme.typography.bodyMedium)
+                offer.proposedStartAt?.let { start ->
+                    InfoRow("Önerilen ders", "${com.cotx.app.data.repository.ScheduleRepository.formatDateTime(start)} · ${offer.proposedDurationMinutes} dk")
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     StatusBadge(offer.status)
                     Spacer(Modifier.weight(1f))
@@ -327,9 +350,10 @@ private fun TeacherOfferSection(
     myOffer: LessonOffer?,
     viewerId: String,
     busy: Boolean,
-    onSubmit: (fee: Int, message: String) -> Unit,
+    onSubmit: (fee: Int, message: String, slot: LessonRepository.ProposedSlot?) -> Unit,
     onWithdraw: () -> Unit,
-    onMessage: () -> Unit
+    onMessage: () -> Unit,
+    onSchedule: (() -> Unit)?
 ) {
     // Teklifim kabul edildiyse
     if (request.acceptedTeacherId == viewerId) {
@@ -339,11 +363,19 @@ private fun TeacherOfferSection(
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Teklifin kabul edildi", fontWeight = FontWeight.Bold, color = PrimaryPurple)
-                Text("Öğrenciyle mesajlaşarak ders gününü ve saatini belirleyebilirsin.", style = MaterialTheme.typography.bodyMedium)
-                Button(onClick = onMessage, colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)) {
-                    Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Öğrenciye mesaj gönder")
+                val start = myOffer?.proposedStartAt
+                Text(
+                    if (start != null) "Önerdiğin ders (${com.cotx.app.data.repository.ScheduleRepository.formatDateTime(start)}) Derslerim'e eklendi. Düzenli dersler için öğrenciyle anlaşıp ders planlayabilirsin."
+                    else "Öğrenciyle mesajlaşarak ders gününü ve saatini belirleyin, sonra dersi planla; öğrenci onaylayınca iki tarafın programına eklenir.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onMessage, colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple)) {
+                        Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Mesaj gönder")
+                    }
+                    onSchedule?.let { ScheduleShortcutButton(onClick = it) }
                 }
             }
         }
@@ -368,6 +400,9 @@ private fun TeacherOfferSection(
 
     var fee by remember(myOffer) { mutableStateOf(myOffer?.hourlyFee?.toString() ?: "") }
     var message by remember(myOffer) { mutableStateOf(myOffer?.message ?: "") }
+    var slot by remember(myOffer) {
+        mutableStateOf(myOffer?.proposedStartAt?.let { LessonRepository.ProposedSlot(it, myOffer.proposedDurationMinutes) })
+    }
 
     SectionTitle(if (myOffer == null) "Teklif ver" else "Teklifin (düzenleyebilirsin)")
     Text(
@@ -394,12 +429,20 @@ private fun TeacherOfferSection(
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth().heightIn(min = 110.dp)
     )
+    key(myOffer) {
+        ProposedSlotPicker(
+            initialStart = myOffer?.proposedStartAt,
+            initialDuration = myOffer?.proposedDurationMinutes ?: 60,
+            hint = "Tek seferlik ders için zaman önerebilirsin; öğrenci teklifi kabul edince ders iki tarafın programına eklenir. Düzenli dersleri mesajla anlaştıktan sonra planla.",
+            onChange = { slot = it }
+        )
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (myOffer != null) {
             OutlinedButton(onClick = onWithdraw, enabled = !busy) { Text("Teklifi geri çek") }
         }
         Button(
-            onClick = { onSubmit(fee.toIntOrNull() ?: -1, message) },
+            onClick = { onSubmit(fee.toIntOrNull() ?: -1, message, slot) },
             enabled = !busy && fee.isNotBlank() && message.isNotBlank(),
             colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
             modifier = Modifier.weight(1f)
