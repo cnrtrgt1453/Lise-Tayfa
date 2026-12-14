@@ -3,6 +3,7 @@ package com.cotx.app.data.repository
 import com.cotx.app.data.model.User
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.tasks.await
 
 import com.google.firebase.firestore.FieldValue
@@ -351,6 +352,8 @@ class AuthRepository(
     suspend fun deleteUserAccount(uid: String): Result<Unit> = runCatching {
         val userRef = firestore.collection("users").document(uid)
         val role = userRef.get().await().getString("role").orEmpty()
+        // Profil belgesini silmek alt koleksiyonları silmez: kişisel veriler önce tek tek silinir
+        purgeUserData(uid)
         val batch = firestore.batch()
         // Öğretmen profili, rolü role_locks/{uid} belgesine kilitlenerek silinir (firestore.rules):
         // profili silip öğrenci olarak yeniden açarak öğretmen kısıtlamalarından kaçılamaz.
@@ -365,6 +368,74 @@ class AuthRepository(
         val firebaseUser = auth.currentUser
         firebaseUser?.delete()?.await()
         auth.signOut()
+    }
+
+    /**
+     * Hesap silinirken kullanıcıya ait verileri siler. Her adım bağımsızdır: biri başarısız olursa
+     * diğerleri yine denenir. Karşı tarafın kaydı olan veriler (öğretmenin "yapıldı" dersleri,
+     * başkasının sorusuna yazılan yorumlar) burada silinmez; yorumlar soruyla birlikte 3 günde,
+     * özel mesajlar 5 günde zaten silinir.
+     */
+    private suspend fun purgeUserData(uid: String) {
+        val userRef = firestore.collection("users").document(uid)
+        suspend fun deleteAll(query: Query) {
+            val docs = query.get().await().documents
+            docs.chunked(400).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { batch.delete(it.reference) }
+                batch.commit().await()
+            }
+        }
+        fun step(name: String, block: suspend () -> Unit) = name to block
+
+        val steps = listOf(
+            // E-posta, bildirim token'ı, öğretmen onay belgesi, engel listesi
+            step("private") { deleteAll(userRef.collection("private")) },
+            step("external_students") { deleteAll(userRef.collection("external_students")) },
+            // Gönderdiğim özel mesajlar, sonra kendi sohbet listem
+            step("messages") {
+                val rooms = userRef.collection("conversations").get().await().documents.map { it.id }
+                rooms.forEach { roomId ->
+                    runCatching {
+                        deleteAll(
+                            firestore.collection("chat_rooms").document(roomId).collection("messages")
+                                .whereEqualTo("senderId", uid)
+                        )
+                    }
+                }
+                deleteAll(userRef.collection("conversations"))
+            },
+            step("notifications") { deleteAll(firestore.collection("notifications").whereEqualTo("userId", uid)) },
+            // Sorularım ve altındaki yorumlar
+            step("questions") {
+                val questions = firestore.collection("questions").whereEqualTo("authorId", uid).get().await().documents
+                questions.forEach { q ->
+                    runCatching { deleteAll(q.reference.collection("solutions")) }
+                    q.reference.delete().await()
+                }
+            },
+            step("lesson_requests") { deleteAll(firestore.collection("lesson_requests").whereEqualTo("studentId", uid)) },
+            step("lesson_listings") { deleteAll(firestore.collection("lesson_listings").whereEqualTo("teacherId", uid)) },
+            step("teacher_calendars") { firestore.collection("teacher_calendars").document(uid).delete().await() },
+            // Öğretmenin silinebilir dersleri (yapılmamış ve uygulama dışı öğrenci dersleri)
+            step("lessons") {
+                val lessons = firestore.collection("lessons").whereEqualTo("teacherId", uid).get().await().documents
+                val deletable = lessons.filter {
+                    it.getBoolean("external") == true ||
+                        it.getString("status") in listOf("invited", "declined", "cancelled")
+                }
+                deletable.chunked(400).forEach { chunk ->
+                    val batch = firestore.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+        )
+        for ((name, block) in steps) {
+            runCatching { block() }.onFailure { e ->
+                android.util.Log.w("AuthRepository", "purgeUserData($name): ${e.message}")
+            }
+        }
     }
 
     fun logout() {
