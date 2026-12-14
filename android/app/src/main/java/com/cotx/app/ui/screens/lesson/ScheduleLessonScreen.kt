@@ -32,6 +32,7 @@ import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.ScheduleRepository
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.util.ExamSubjectHelper
+import com.cotx.app.util.LessonConflicts
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -56,6 +57,7 @@ fun ScheduleLessonScreen(
     onNavigateBack: () -> Unit
 ) {
     val repository = remember { ScheduleRepository() }
+    val conflictGuard = rememberLessonConflictGuard(teacher)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isReschedule = !lessonId.isNullOrEmpty()
@@ -163,13 +165,14 @@ fun ScheduleLessonScreen(
     } else null
 
     fun submit() {
-        if (isSaving) return
+        if (isSaving || conflictGuard.checking) return
         if (isReschedule) {
             val lesson = existing ?: return
             val start = startAt
             if (start == null) {
                 Toast.makeText(context, "Tarih ve saat seç.", Toast.LENGTH_SHORT).show(); return
             }
+            conflictGuard.check(LessonConflicts.Slot(start, duration), excludeId = lesson.id) {
             isSaving = true
             scope.launch {
                 repository.reschedule(lesson, start, duration, teacher)
@@ -180,6 +183,7 @@ fun ScheduleLessonScreen(
                     }
                     .onFailure { Toast.makeText(context, it.message ?: "Kaydedilemedi.", Toast.LENGTH_LONG).show() }
                 isSaving = false
+            }
             }
             return
         }
@@ -200,6 +204,11 @@ fun ScheduleLessonScreen(
         repository.validate(draft)?.let {
             Toast.makeText(context, it, Toast.LENGTH_SHORT).show(); return
         }
+        // Haftalık tekrarda her hafta ayrı denetlenir
+        val slots = (0 until draft.repeatWeeks).map { week ->
+            LessonConflicts.Slot(Date(draft.startAt!!.time + week * ScheduleRepository.WEEK_MS), draft.durationMinutes)
+        }
+        conflictGuard.check(slots) {
         isSaving = true
         scope.launch {
             repository.inviteLessons(teacher, draft)
@@ -223,6 +232,7 @@ fun ScheduleLessonScreen(
                     ).show()
                 }
             isSaving = false
+        }
         }
     }
 
@@ -268,12 +278,12 @@ fun ScheduleLessonScreen(
                         }
                         Button(
                             onClick = { submit() },
-                            enabled = !isSaving && !needStudent,
+                            enabled = !isSaving && !conflictGuard.checking && !needStudent,
                             colors = ButtonDefaults.buttonColors(containerColor = PrimaryPurple),
                             shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth().height(52.dp)
                         ) {
-                            if (isSaving) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            if (isSaving || conflictGuard.checking) CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
                             else Text(
                                 when {
                                     needStudent -> "Önce öğrenci seç"
@@ -442,6 +452,8 @@ fun ScheduleLessonScreen(
             }
         }
     }
+
+    conflictGuard.Dialogs()
 
     if (showAddExternal) {
         AddExternalStudentDialog(

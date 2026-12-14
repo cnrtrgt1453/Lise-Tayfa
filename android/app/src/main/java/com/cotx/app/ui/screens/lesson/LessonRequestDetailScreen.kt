@@ -29,6 +29,7 @@ import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.LessonRepository
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.util.ExamSubjectHelper
+import com.cotx.app.util.LessonConflicts
 import kotlinx.coroutines.launch
 
 /**
@@ -46,6 +47,7 @@ fun LessonRequestDetailScreen(
     onScheduleLesson: (studentId: String) -> Unit = {}
 ) {
     val repository = remember { LessonRepository() }
+    val conflictGuard = rememberLessonConflictGuard(viewer)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -155,7 +157,7 @@ fun LessonRequestDetailScreen(
                     OwnerOffersSection(
                         request = r,
                         offers = offers,
-                        busy = busy,
+                        busy = busy || conflictGuard.checking,
                         onOpenProfile = onNavigateToProfile,
                         onAccept = { offerToAccept = it },
                         onReject = { o -> runAction("Teklif reddedildi") { repository.rejectOffer(r.id, o.teacherId) } },
@@ -166,10 +168,15 @@ fun LessonRequestDetailScreen(
                         request = r,
                         myOffer = myOffer,
                         viewerId = viewer.uid,
-                        busy = busy,
+                        busy = busy || conflictGuard.checking,
                         onSubmit = { fee, msg, slot ->
-                            runAction(if (myOffer == null) "Teklifin gönderildi" else "Teklifin güncellendi") {
-                                repository.submitOffer(r, viewer, fee, msg, slot)
+                            // Önerilen zaman öğretmenin kendi dersleriyle denetlenir
+                            val check = slot?.takeIf { it.startAt.time > System.currentTimeMillis() }
+                                ?.let { LessonConflicts.Slot(it.startAt, it.durationMinutes) }
+                            conflictGuard.check(check) {
+                                runAction(if (myOffer == null) "Teklifin gönderildi" else "Teklifin güncellendi") {
+                                    repository.submitOffer(r, viewer, fee, msg, slot)
+                                }
                             }
                         },
                         onWithdraw = { runAction("Teklifin geri çekildi") { repository.withdrawOffer(r.id, viewer.uid) } },
@@ -196,8 +203,14 @@ fun LessonRequestDetailScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = !conflictGuard.checking, onClick = {
                     val r = request ?: return@TextButton
+                    // Kabulde ders oluşacaksa (ileri tarihli öneri) öğrencinin dersleriyle denetlenir
+                    val start = offer.proposedStartAt
+                    val slot = if (start != null && start.time > System.currentTimeMillis() && offer.proposedDurationMinutes in 15..300) {
+                        LessonConflicts.Slot(start, offer.proposedDurationMinutes)
+                    } else null
+                    conflictGuard.check(slot, excludeId = r.id) {
                     offerToAccept = null
                     busy = true
                     scope.launch {
@@ -214,11 +227,14 @@ fun LessonRequestDetailScreen(
                             .onFailure { Toast.makeText(context, "İşlem yapılamadı. Tekrar dene.", Toast.LENGTH_LONG).show() }
                         busy = false
                     }
+                    }
                 }) { Text("Kabul et", fontWeight = FontWeight.Bold) }
             },
             dismissButton = { TextButton(onClick = { offerToAccept = null }) { Text("Vazgeç") } }
         )
     }
+
+    conflictGuard.Dialogs()
 
     if (confirmDelete) {
         AlertDialog(

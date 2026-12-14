@@ -30,6 +30,7 @@ import com.cotx.app.data.repository.LessonRepository
 import com.cotx.app.ui.theme.PrimaryPurple
 import com.cotx.app.ui.theme.SecondaryOrange
 import com.cotx.app.util.ExamSubjectHelper
+import com.cotx.app.util.LessonConflicts
 import kotlinx.coroutines.launch
 
 /**
@@ -48,6 +49,7 @@ fun ListingDetailScreen(
     onScheduleLesson: (studentId: String) -> Unit = {}
 ) {
     val repository = remember { LessonRepository() }
+    val conflictGuard = rememberLessonConflictGuard(viewer)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -193,13 +195,18 @@ fun ListingDetailScreen(
             application = app,
             onDismiss = { applicationToAccept = null },
             onConfirm = { slot, subject ->
-                applicationToAccept = null
-                runAction(if (slot != null) "Başvuru kabul edildi, ders daveti gönderildi 📅" else "Başvuru kabul edildi. Mesaj kutunda sohbet açıldı.") {
-                    repository.setApplicationStatus(l, app, LessonConstants.STATUS_ACCEPTED, viewer, slot, subject)
+                // Davet edilecek zaman öğretmenin kendi dersleriyle denetlenir; engel varsa pencere açık kalır
+                conflictGuard.check(slot?.let { LessonConflicts.Slot(it.startAt, it.durationMinutes) }) {
+                    applicationToAccept = null
+                    runAction(if (slot != null) "Başvuru kabul edildi, ders daveti gönderildi 📅" else "Başvuru kabul edildi. Mesaj kutunda sohbet açıldı.") {
+                        repository.setApplicationStatus(l, app, LessonConstants.STATUS_ACCEPTED, viewer, slot, subject)
+                    }
                 }
             }
         )
     }
+
+    conflictGuard.Dialogs()
 
     if (confirmDelete) {
         AlertDialog(

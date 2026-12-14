@@ -2,6 +2,7 @@ package com.cotx.app.ui.screens.lesson
 
 import com.cotx.app.ui.theme.WarningTextLight
 import com.cotx.app.util.LessonStats
+import com.cotx.app.util.LessonConflicts
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,6 +61,7 @@ fun MyLessonsScreen(
     onOpenCalendar: () -> Unit = {}
 ) {
     val repository = remember { ScheduleRepository() }
+    val conflictGuard = rememberLessonConflictGuard(viewer)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val isTeacher = viewer.isTeacher
@@ -205,10 +207,15 @@ fun MyLessonsScreen(
                                 lesson = lesson,
                                 viewer = viewer,
                                 now = now,
-                                busy = busyId == lesson.id,
+                                busy = busyId == lesson.id || conflictGuard.checking,
                                 onOpenProfile = onNavigateToProfile,
                                 onMessage = onNavigateToDM,
-                                onAccept = { run(lesson, { repository.respond(lesson, true, viewer) }, "Ders kabul edildi.") },
+                                onAccept = {
+                                    val slot = lesson.startAt?.let { LessonConflicts.Slot(it, lesson.durationMinutes) }
+                                    conflictGuard.check(slot, excludeId = lesson.id) {
+                                        run(lesson, { repository.respond(lesson, true, viewer) }, "Ders kabul edildi.")
+                                    }
+                                },
                                 onDecline = { declining = lesson },
                                 onCancel = { confirm = "cancel" to lesson },
                                 onDelete = { confirm = "delete" to lesson },
@@ -225,6 +232,8 @@ fun MyLessonsScreen(
             }
         }
     }
+
+    conflictGuard.Dialogs()
 
     confirm?.let { (kind, lesson) ->
         val isCancel = kind == "cancel"
