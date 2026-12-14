@@ -200,6 +200,8 @@ class ChatRepository(
                     "from" to senderId,
                     "to" to receiverId,
                     "status" to REQUEST_PENDING,
+                    // Kurallar, istekle birlikte yalnızca bu tek mesajın yazılmasına izin verir
+                    "firstMessageId" to messageId,
                     "createdAt" to com.google.firebase.firestore.FieldValue.serverTimestamp()
                 )
             )

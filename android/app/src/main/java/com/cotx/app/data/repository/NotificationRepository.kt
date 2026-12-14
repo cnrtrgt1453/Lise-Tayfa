@@ -38,7 +38,7 @@ class NotificationRepository(
             }.getOrNull()
         }
 
-        val id = UUID.randomUUID().toString()
+        val id = notificationId(type, senderId, userId, questionId, targetId)
         val notification = Notification(
             id = id,
             userId = userId,
@@ -59,6 +59,23 @@ class NotificationRepository(
     }.onFailure { e ->
         android.util.Log.e("NotificationRepository", "sendNotification failed to recipient $userId: ${e.message}", e)
     }
+
+    /**
+     * Aynı olay için tek bildirim: kurallar bu türlerde belge kimliğini sabitler, böylece aynı kişiye
+     * aynı bildirim tekrar tekrar gönderilemez (zaten varsa yazma reddedilir ve sessizce atlanır).
+     */
+    private fun notificationId(type: String, senderId: String, userId: String, questionId: String, targetId: String): String =
+        when (type) {
+            "FOLLOW" -> "FOLLOW_${senderId}_$userId"
+            "NEW_QUESTION" -> "NEW_QUESTION_${questionId}_$userId"
+            "LIKE" -> "LIKE_${senderId}_${targetId.ifEmpty { questionId }}"
+            "COMMENT" -> "COMMENT_$targetId"
+            "LESSON_OFFER" -> "LESSON_OFFER_${targetId}_$senderId"
+            "LESSON_OFFER_ACCEPTED" -> "LESSON_OFFER_ACCEPTED_$targetId"
+            "LISTING_APPLICATION" -> "LISTING_APPLICATION_${targetId}_$senderId"
+            "LISTING_APPLICATION_ACCEPTED" -> "LISTING_APPLICATION_ACCEPTED_${targetId}_$userId"
+            else -> UUID.randomUUID().toString()
+        }
 
     /**
      * Fetch notifications for a user sorted by date descending

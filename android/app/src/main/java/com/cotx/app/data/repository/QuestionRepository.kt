@@ -493,9 +493,9 @@ class QuestionRepository(
                     .get().await()
                 val targetAuthorId = repliedSolDoc.getString("authorId")
                 if (!targetAuthorId.isNullOrEmpty() && targetAuthorId != authorId) {
-                    val snippet = if (contentText.length > 35) contentText.take(35) + "..." else contentText
-                    val notifMessage = if (snippet.isNotEmpty()) {
-                        "$authorName yorumunu yanıtladı: \"$snippet\" 💬"
+                    // Metin sabit kalıptadır (kurallar doğrular); yorumun kendisi soruda okunur
+                    val notifMessage = if (contentText.isNotBlank()) {
+                        "$authorName yorumunu yanıtladı 💬"
                     } else {
                         "$authorName yorumuna fotoğrafla yanıt verdi 📷"
                     }

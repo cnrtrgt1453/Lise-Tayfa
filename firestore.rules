@@ -430,6 +430,7 @@ service cloud.firestore {
           && d.get('teacherVerifiedAt', null) == null
           && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId', 'lastDeletedQuestionId'])
           && validDisplayName(d)
+          && validTeacherFields(d)
           && photoOk(d, 'photoUrl');
       }
 
@@ -607,9 +608,13 @@ service cloud.firestore {
               && nd().expiresAt <= questionDoc().expiresAt);
       }
 
-      // Takip: gönderen, alıcının takipçi listesinde
+      // Takip: gönderen, alıcının takipçi listesinde. Öğretmen, öğretmen olmayan birine takip bildirimini
+      // ancak o kişi kendisine iletişim izni açtıysa gönderebilir (öğrenci önce yazmadıkça ulaşamaz).
       function followOk() {
-        return me() in docOf(/databases/$(database)/documents/users/$(to())).get('followers', []);
+        return me() in docOf(/databases/$(database)/documents/users/$(to())).get('followers', [])
+          && (roleOf(me()) != 'teacher'
+              || roleOf(to()) == 'teacher'
+              || exists(/databases/$(database)/documents/lesson_contacts/$(me() < to() ? me() + '_' + to() : to() + '_' + me())));
       }
       // Yeni soru: soru gönderenin, alıcı gönderenin takipçisi
       function newQuestionOk() {
@@ -630,12 +635,29 @@ service cloud.firestore {
           && (to() == questionDoc().authorId
               || (replyTo is string && replyTo != '' && solutionDoc(replyTo).authorId == to()));
       }
+      // Sosyal bildirimlerde metin serbest değildir: türe göre sabit kalıp (gönderenin profil adıyla).
+      // Belge kimliği de sabittir; aynı olay için ikinci bildirim yazılamaz (tekrar / taciz engeli).
+      function msg() { return nd().message; }
+      function sn() { return nd().senderName; }
       function socialOk() {
         return nameOk(nd(), 'senderName')
-          && ((nd().type == 'FOLLOW' && followOk())
-              || (nd().type == 'NEW_QUESTION' && newQuestionOk())
-              || (nd().type == 'LIKE' && likeOk())
-              || (nd().type == 'COMMENT' && commentOk()));
+          && ((nd().type == 'FOLLOW' && followOk()
+                && notificationId == 'FOLLOW_' + me() + '_' + to()
+                && msg() == sn() + ' seni takip etti 👤')
+              || (nd().type == 'NEW_QUESTION' && newQuestionOk()
+                && notificationId == 'NEW_QUESTION_' + qid() + '_' + to()
+                && msg() in [sn() + ' ' + questionDoc().get('subject', '') + ' dersinde bir Taktik/Soru Tipi Paylaştı 🚀',
+                             sn() + ' ' + questionDoc().get('subject', '') + ' dersinde bir sorudan yardım istiyor'])
+              || (nd().type == 'LIKE' && likeOk()
+                && notificationId == 'LIKE_' + me() + '_' + (tid() == '' ? qid() : tid())
+                && msg() == sn() + (tid() == '' ? ' sorunu beğendi ❤️'
+                                                 : ' çözümünü/yorumunu beğendi ❤️'))
+              || (nd().type == 'COMMENT' && commentOk()
+                && notificationId == 'COMMENT_' + tid()
+                && msg() in [sn() + ' yorumunu yanıtladı 💬',
+                             sn() + ' yorumuna fotoğrafla yanıt verdi 📷',
+                             sn() + ' soruna yeni bir çözüm ekledi 💬',
+                             sn() + ' soruna fotoğraflı çözüm ekledi 📷']));
       }
 
       // Özel ders bildirimleri: ilgili talep / teklif / ilan / başvuru / ders iki tarafı bağlamalı
@@ -643,15 +665,19 @@ service cloud.firestore {
         let t = nd().type;
         return nameOk(nd(), 'senderName') && tid() != '' && (
           (t == 'LESSON_OFFER' && isVerifiedTeacher()
+            && notificationId == 'LESSON_OFFER_' + tid() + '_' + me()
             && requestDoc().studentId == to()
             && exists(/databases/$(database)/documents/lesson_requests/$(tid())/offers/$(me())))
           || (t == 'LESSON_OFFER_ACCEPTED' && isStudent()
+            && notificationId == 'LESSON_OFFER_ACCEPTED_' + tid()
             && requestDoc().studentId == me()
             && requestDoc().get('acceptedTeacherId', '') == to())
           || (t == 'LISTING_APPLICATION' && isStudent()
+            && notificationId == 'LISTING_APPLICATION_' + tid() + '_' + me()
             && listingDoc().teacherId == to()
             && exists(/databases/$(database)/documents/lesson_listings/$(tid())/applications/$(me())))
           || (t == 'LISTING_APPLICATION_ACCEPTED' && isVerifiedTeacher()
+            && notificationId == 'LISTING_APPLICATION_ACCEPTED_' + tid() + '_' + to()
             && listingDoc().teacherId == me()
             && docOf(/databases/$(database)/documents/lesson_listings/$(tid())/applications/$(to())).status == 'accepted')
           || (t == 'LESSON_INVITE' && isVerifiedTeacher()
@@ -666,7 +692,7 @@ service cloud.firestore {
 
       // Kullanıcı yalnızca KENDİ adına, başka bir kullanıcıya bildirim oluşturabilir
       allow create: if hasProfile()
-                    && verifiedEmail()
+                    && canPost()
                     && nd().senderId == me()
                     && nd().userId is string
                     && nd().userId != me()
@@ -709,8 +735,17 @@ service cloud.firestore {
       function isParticipant() {
         return request.auth != null && request.auth.uid in roomId.split('_');
       }
+      // İstek bu yazmada açılıyorsa yalnızca istekte adı geçen tek mesaj yazılabilir
+      // (aynı toplu yazmayla çok sayıda "ilk mesaj" gönderilemez)
+      function singleFirstMessage() {
+        let rq = /databases/$(database)/documents/message_requests/$(roomId);
+        return exists(rq)
+          || !existsAfter(rq)
+          || getAfter(rq).data.get('firstMessageId', '') == messageId;
+      }
       allow read: if isParticipant();
       allow create: if isParticipant()
+                    && singleFirstMessage()
                     && validRoom(roomId)
                     && canPost()
                     && teacherContactOk(roomId)
@@ -1073,7 +1108,8 @@ service cloud.firestore {
       allow create: if validRoom(roomId)
                     && hasProfile()
                     && canPost()
-                    && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'createdAt'])
+                    && request.resource.data.keys().hasOnly(['from', 'to', 'status', 'firstMessageId', 'createdAt'])
+                    && requiredString(request.resource.data, 'firstMessageId', 1, 128)
                     && request.resource.data.from == request.auth.uid
                     && request.resource.data.to == otherInRoom(roomId)
                     && request.resource.data.status == 'pending'
