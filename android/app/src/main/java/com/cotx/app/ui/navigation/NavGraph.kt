@@ -6,6 +6,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -194,7 +195,9 @@ fun CotxNavGraph(
 
     androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
-    androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
+    // Klavye açılınca içerik klavyenin üstünde kalacak kadar kısalır (manifestte adjustResize);
+    // böylece mesaj kutusu gibi alttaki alanlar klavyenin hemen üstünde durur, ekran yukarı kaymaz.
+    androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.fillMaxSize().imePadding()) {
     // E-postasını doğrulamamış kullanıcıya üstte uyarı bandı (giriş yapılmışsa)
     com.cotx.app.ui.components.EmailVerificationBanner(userId = currentUser?.uid.orEmpty())
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.weight(1f)) {

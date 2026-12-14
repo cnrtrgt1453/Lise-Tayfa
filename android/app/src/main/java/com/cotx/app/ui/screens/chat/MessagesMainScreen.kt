@@ -69,6 +69,8 @@ fun MessagesMainScreen(
         }
     }
 
+    com.cotx.app.ui.components.KeepAtBottomOnResize(listState)
+
     LaunchedEffect(globalMessages.size) {
         if (globalMessages.isNotEmpty()) {
             listState.animateScrollToItem(globalMessages.size * 2)

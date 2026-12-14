@@ -114,6 +114,8 @@ fun DirectMessageScreen(
         messages.sortedBy { it.createdAt?.time ?: Long.MAX_VALUE }
     }
 
+    com.cotx.app.ui.components.KeepAtBottomOnResize(listState)
+
     LaunchedEffect(sortedMessages.size) {
         if (sortedMessages.isNotEmpty()) {
             listState.animateScrollToItem(sortedMessages.size * 2)
