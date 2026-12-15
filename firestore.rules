@@ -160,6 +160,15 @@ service cloud.firestore {
         || (exists(blocks) && request.auth.uid in get(blocks).data.get('ids', []));
     }
 
+    // ORTAK: Sohbet mesajının (ChatMessage) yan alanlarının türü. Yanlış türdeki bir alan,
+    // mesajları okuyan herkesin uygulamasında okuma hatasına (çökme) yol açar.
+    function validMessageShape(d) {
+      return optionalString(d, 'id', 128)
+        && optionalString(d, 'chatRoomId', 128)
+        && (d.get('global', false) is bool)
+        && (d.get('isGlobal', false) is bool);
+    }
+
     // ORTAK: İstemcinin yazdığı zaman damgası makul olmalı (±1 gün cihaz saati toleransı)
     function recentTimestamp(d, field) {
       return !d.keys().hasAny([field])
@@ -339,6 +348,35 @@ service cloud.firestore {
                 'teacherVerified', 'teacherVerifiedAt', 'lastDeletedQuestionId'];  // Öğretmen onayı yalnızca yönetici tarafından verilir
       }
 
+      // Profil belgesinde bulunabilecek alanlar (User.kt'nin Firestore adları; isPro -> "pro").
+      // email / fcmToken eski sürümlerden kalır, yalnızca silinebilir (noSensitiveFieldsWritten).
+      function profileKeys() {
+        return ['uid', 'displayName', 'photoUrl', 'bio', 'examType', 'role',
+                'teacherVerified', 'teacherVerifiedAt', 'teacherUniversity', 'teacherDepartment',
+                'teacherSubjects', 'teacherExamTypes', 'publicSchedule', 'teacherAbout', 'socialLinks',
+                'field', 'targetUniversity', 'targetMajor', 'gradeLevel', 'badges', 'following', 'followers',
+                'visibleBadges', 'blockedUsers', 'subjectCounts', 'pro', 'isPro', 'solvedCount', 'askedCount',
+                'createdAt', 'lastQuestionId', 'lastDeletedQuestionId', 'email', 'fcmToken'];
+      }
+      // Alan bu yazmada değiştiyse (ya da yeni profilde varsa) türü ve boyutu doğru olmalı.
+      // Yanlış türdeki bir alan, profili listeleyen diğer kullanıcıların uygulamasında okuma hatasına yol açar.
+      // Profildeki serbest metin alanları: tür ve uzunluk (belge herkese okunur; 1 MB'lık bio gibi
+      // şişirilmiş profiller onu görüntüleyen herkese indirilirdi). Kural ifade sınırı (1000) nedeniyle
+      // yalnızca serbest metin alanları denetlenir; diğer alanların tür hatasını istemci atlar (safeObjects).
+      function textOk(d, field, max) {
+        return d.get(field, '') is string && d.get(field, '').size() <= max;
+      }
+      function validProfileShape(d) {
+        return textOk(d, 'bio', 500)
+          && textOk(d, 'targetUniversity', 100)
+          && textOk(d, 'targetMajor', 100)
+          && textOk(d, 'field', 40)
+          && textOk(d, 'examType', 40)
+          && textOk(d, 'gradeLevel', 40)
+          && (d.get('visibleBadges', null) == null
+              || (d.visibleBadges is list && d.visibleBadges.size() <= 50));
+      }
+
       // Rol ("student" / "teacher") yalnızca bir kez, boşken seçilebilir; sonra değiştirilemez
       function validRoleChange() {
         return !changedKeys().hasAny(['role'])
@@ -431,7 +469,9 @@ service cloud.firestore {
           && !d.keys().hasAny(['email', 'fcmToken', 'lastQuestionId', 'lastDeletedQuestionId'])
           && validDisplayName(d)
           && validTeacherFields(d)
-          && photoOk(d, 'photoUrl');
+          && photoOk(d, 'photoUrl')
+          && d.keys().hasOnly(profileKeys())
+          && validProfileShape(d);
       }
 
       // Normal profil düzenleme: korunan alanlara dokunmaz
@@ -443,7 +483,9 @@ service cloud.firestore {
           && validRoleChange()
           && validTeacherFields(request.resource.data)
           && (!changedKeys().hasAny(['displayName']) || validDisplayName(request.resource.data))
-          && (!changedKeys().hasAny(['photoUrl']) || photoOk(request.resource.data, 'photoUrl'));
+          && (!changedKeys().hasAny(['photoUrl']) || photoOk(request.resource.data, 'photoUrl'))
+          && changedKeys().hasOnly(profileKeys())
+          && validProfileShape(request.resource.data);
       }
 
       // Soru paylaşınca sayaç +1: aynı batch'te yeni bir soru oluşturulmuş olmalı
@@ -587,7 +629,12 @@ service cloud.firestore {
             && request.resource.data.chatRoomId == roomId
             && nameOk(request.resource.data, 'otherUserName')
             && photoOk(request.resource.data, 'otherUserPhotoUrl')
-            && optionalString(request.resource.data, 'lastMessage', 5000))
+            && optionalString(request.resource.data, 'lastMessage', 5000)
+            && optionalString(request.resource.data, 'otherUserName', 100)
+            && (request.resource.data.get('isRead', false) is bool)
+            && (request.resource.data.get('read', false) is bool)
+            && (request.resource.data.get('lastMessageTime', null) == null
+                || request.resource.data.lastMessageTime is timestamp))
         );
       }
     }
@@ -631,7 +678,10 @@ service cloud.firestore {
           && nd().message is string
           && nd().message.size() <= 300
           && nd().get('isRead', false) == false
-          && nd().get('read', false) == false;
+          && nd().get('read', false) == false
+          && nd().type is string
+          && nd().get('createdAt', null) is timestamp
+          && recentTimestamp(nd(), 'createdAt');
       }
 
       // TTL alanı: yalnızca soruya bağlı bildirimde, sorunun bitiş tarihinden geç olmayan bir tarih
@@ -758,7 +808,11 @@ service cloud.firestore {
                     && requiredString(request.resource.data, 'text', 1, 2000)
                     && optionalString(request.resource.data, 'senderName', 100)
                     && nameOk(request.resource.data, 'senderName')
-                    && photoOk(request.resource.data, 'senderPhotoUrl');
+                    && photoOk(request.resource.data, 'senderPhotoUrl')
+                    && validMessageShape(request.resource.data)
+                    // Sıralama createdAt'e göre: tarih zorunlu ve makul olmalı (metin ya da ileri tarih en üste çıkardı)
+                    && request.resource.data.createdAt is timestamp
+                    && recentTimestamp(request.resource.data, 'createdAt');
       // Yönetici uygunsuz mesajı silebilir
       allow delete: if isAdmin();
       allow update: if false;
@@ -793,6 +847,7 @@ service cloud.firestore {
                     && optionalString(request.resource.data, 'senderName', 100)
                     && nameOk(request.resource.data, 'senderName')
                     && photoOk(request.resource.data, 'senderPhotoUrl')
+                    && validMessageShape(request.resource.data)
                     && recentTimestamp(request.resource.data, 'createdAt');
       // Kişi kendi mesajını her zaman silebilir. Karşı tarafın mesajı yalnızca 5 günlük otomatik
       // temizlik için (en az 4 günlük; cihaz saati toleransı) silinebilir: şikayet delili korunur.

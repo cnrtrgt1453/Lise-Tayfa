@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.User
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
@@ -19,7 +20,7 @@ class TeacherRepository(
             .whereEqualTo("teacherVerified", true)
             .limit(MAX_TEACHERS)
             .get().await()
-            .toObjects(User::class.java)
+            .safeObjects<User>()
     }
 
     companion object {

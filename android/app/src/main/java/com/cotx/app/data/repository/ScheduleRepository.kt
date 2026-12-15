@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.ExternalStudent
 import com.cotx.app.data.model.Lesson
 import com.cotx.app.data.model.LessonConstants
@@ -119,7 +120,7 @@ class ScheduleRepository(
     suspend fun getMyLessons(user: User): Result<List<Lesson>> = runCatching {
         val field = if (user.isTeacher) "teacherId" else "studentId"
         lessons.whereEqualTo(field, user.uid).get().await()
-            .toObjects(Lesson::class.java)
+            .safeObjects<Lesson>()
             .sortedBy { it.startAt }
     }
 
@@ -132,7 +133,7 @@ class ScheduleRepository(
         val registration = lessons.whereEqualTo(field, user.uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
-                trySend(snapshot.toObjects(Lesson::class.java))
+                trySend(snapshot.safeObjects<Lesson>())
             }
         awaitClose { registration.remove() }
     }

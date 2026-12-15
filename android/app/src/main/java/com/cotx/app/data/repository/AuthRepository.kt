@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.User
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -487,7 +488,7 @@ class AuthRepository(
             val snapshot = firestore.collection("users")
                 .whereIn("uid", chunk)
                 .get().await()
-            result.addAll(snapshot.toObjects(User::class.java))
+            result.addAll(snapshot.safeObjects<User>())
         }
         result
     }

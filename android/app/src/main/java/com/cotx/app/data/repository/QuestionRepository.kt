@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import android.content.Context
 import android.net.Uri
 import com.cotx.app.data.model.Question
@@ -224,7 +225,7 @@ class QuestionRepository(
 
         val now = java.util.Date()
         val snapshot = query.get().await()
-        val filtered = snapshot.toObjects(Question::class.java)
+        val filtered = snapshot.safeObjects<Question>()
             .filter { question ->
                 val notExpired = question.expiresAt == null || question.expiresAt.after(now)
                 val matchesExam = examType.isNullOrEmpty() || question.examType.isEmpty() || question.examType == examType
@@ -550,7 +551,7 @@ class QuestionRepository(
             .orderBy("createdAt", Query.Direction.ASCENDING)
             .get().await()
 
-        snapshot.toObjects(Solution::class.java)
+        snapshot.safeObjects<Solution>()
     }
 
     /**
@@ -562,7 +563,7 @@ class QuestionRepository(
             .get().await()
 
         val now = java.util.Date()
-        snapshot.toObjects(Question::class.java)
+        snapshot.safeObjects<Question>()
             .filter { question -> question.expiresAt == null || question.expiresAt.after(now) }
             .sortedByDescending { it.createdAt }
     }

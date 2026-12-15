@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.Notification
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
@@ -88,7 +89,7 @@ class NotificationRepository(
             .limit(50)
             .get().await()
 
-        snapshot.toObjects(Notification::class.java)
+        snapshot.safeObjects<Notification>()
             .sortedByDescending { it.createdAt }
     }
 
@@ -147,7 +148,7 @@ class NotificationRepository(
                     return@addSnapshotListener
                 }
                 if (snapshot == null) return@addSnapshotListener
-                val notifications = snapshot.toObjects(Notification::class.java)
+                val notifications = snapshot.safeObjects<Notification>()
                     .sortedByDescending { it.createdAt }
                 onUpdate(notifications)
             }

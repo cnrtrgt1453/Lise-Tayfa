@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.data.model.LessonListing
 import com.cotx.app.data.model.LessonOffer
@@ -88,14 +89,14 @@ class LessonRepository(
 
     suspend fun getMyRequests(studentId: String): Result<List<LessonRequest>> = runCatching {
         requests.whereEqualTo("studentId", studentId).get().await()
-            .toObjects(LessonRequest::class.java)
+            .safeObjects<LessonRequest>()
             .sortedByDescending { it.createdAt }
     }
 
     /** Onaylı öğretmenler için açık talepler */
     suspend fun getOpenRequests(): Result<List<LessonRequest>> = runCatching {
         requests.whereEqualTo("status", LessonConstants.REQUEST_OPEN).limit(300).get().await()
-            .toObjects(LessonRequest::class.java)
+            .safeObjects<LessonRequest>()
             .sortedByDescending { it.createdAt }
     }
 
@@ -115,7 +116,7 @@ class LessonRepository(
 
     suspend fun getOffers(requestId: String): Result<List<LessonOffer>> = runCatching {
         offers(requestId).get().await()
-            .toObjects(LessonOffer::class.java)
+            .safeObjects<LessonOffer>()
             .sortedWith(compareBy<LessonOffer> { it.status != LessonConstants.STATUS_ACCEPTED }.thenBy { it.createdAt })
     }
 
@@ -307,13 +308,13 @@ class LessonRepository(
 
     suspend fun getActiveListings(): Result<List<LessonListing>> = runCatching {
         listings.whereEqualTo("active", true).limit(300).get().await()
-            .toObjects(LessonListing::class.java)
+            .safeObjects<LessonListing>()
             .sortedByDescending { it.createdAt }
     }
 
     suspend fun getMyListings(teacherId: String): Result<List<LessonListing>> = runCatching {
         listings.whereEqualTo("teacherId", teacherId).get().await()
-            .toObjects(LessonListing::class.java)
+            .safeObjects<LessonListing>()
             .sortedByDescending { it.createdAt }
     }
 
@@ -325,7 +326,7 @@ class LessonRepository(
 
     suspend fun getApplications(listingId: String): Result<List<ListingApplication>> = runCatching {
         applications(listingId).get().await()
-            .toObjects(ListingApplication::class.java)
+            .safeObjects<ListingApplication>()
             .sortedByDescending { it.createdAt }
     }
 

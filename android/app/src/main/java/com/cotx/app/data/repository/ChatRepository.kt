@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.ChatConversation
 import com.cotx.app.data.model.ChatMessage
 import com.google.firebase.firestore.FieldValue
@@ -28,7 +29,7 @@ class ChatRepository(
             .limit(50)
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
-                val messages = snapshot.toObjects(ChatMessage::class.java).reversed()
+                val messages = snapshot.safeObjects<ChatMessage>().reversed()
                 onUpdate(messages)
             }
     }
@@ -129,7 +130,7 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val cutoff = Date(System.currentTimeMillis() - fiveDaysInMillis)
-                val messages = snapshot.toObjects(ChatMessage::class.java).filter { msg ->
+                val messages = snapshot.safeObjects<ChatMessage>().filter { msg ->
                     msg.createdAt == null || msg.createdAt >= cutoff
                 }
                 onUpdate(messages)
@@ -422,7 +423,7 @@ class ChatRepository(
             .addSnapshotListener { snapshot, error ->
                 if (error != null || snapshot == null) return@addSnapshotListener
                 val cutoff = Date(System.currentTimeMillis() - fiveDaysInMillis)
-                val conversations = snapshot.toObjects(ChatConversation::class.java).filter { conv ->
+                val conversations = snapshot.safeObjects<ChatConversation>().filter { conv ->
                     conv.lastMessageTime == null || conv.lastMessageTime >= cutoff
                 }
                 onUpdate(conversations)

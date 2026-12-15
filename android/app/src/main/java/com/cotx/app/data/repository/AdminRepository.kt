@@ -1,5 +1,6 @@
 package com.cotx.app.data.repository
 
+import com.cotx.app.util.safeObjects
 import com.cotx.app.data.model.User
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -31,7 +32,7 @@ class AdminRepository(
             .whereEqualTo("teacherVerified", verified)
             .limit(100)
             .get().await()
-            .toObjects(User::class.java)
+            .safeObjects<User>()
             .sortedByDescending { it.createdAt }
         if (verified) {
             // Onayın üzerinden 30 gün geçmiş öğretmenlerin belgelerini sil (öğretmen uygulamayı açmasa bile)
