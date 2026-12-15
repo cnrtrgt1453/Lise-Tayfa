@@ -151,14 +151,8 @@ fun CotxNavGraph(
                     launchSingleTop = true
                 }
             },
-            showNote = isStudent,
-            onOpenNote = {
-                navController.navigate(Screen.StudentNote.route) {
-                    popUpTo(Screen.StudentNote.route) { inclusive = true }
-                    launchSingleTop = true
-                }
-            },
-            noteBadgeCount = pendingLessonInvites
+            // Öğrencide bekleyen ders davetleri Profil sekmesinde rozetle gösterilir (ders bölümü orada)
+            profileBadgeCount = if (isStudent) pendingLessonInvites else 0
         )
     }
 
@@ -275,10 +269,6 @@ fun CotxNavGraph(
                 onNavigateToLikedUsers = { questionId ->
                     navController.navigate(Screen.LikedUsers.createRoute(questionId))
                 },
-                onNavigateToTeacherExplore = if (user.isTeacher) null else {
-                    { navController.navigate(Screen.TeacherExplore.route) }
-                },
-                pendingLessonInvites = pendingLessonInvites
             )
         }
 
@@ -336,42 +326,6 @@ fun CotxNavGraph(
                 onNavigateBack = { navController.popBackStack() }
             )
         }
-        composable(Screen.StudentNote.route) {
-            val user = currentUser ?: return@composable
-            com.cotx.app.ui.screens.study.StudentNoteScreen(
-                user = user,
-                unreadNotificationCount = unreadNotificationCount,
-                unreadMessageCount = unreadMessageCount,
-                onTabSelected = { tab ->
-                    fun openFeed(feedTab: FeedTab) {
-                        feedViewModel.selectTab(feedTab)
-                        if (!navController.popBackStack(Screen.Feed.route, inclusive = false)) {
-                            navController.navigate(Screen.Feed.route) { launchSingleTop = true }
-                        }
-                    }
-                    when (tab) {
-                        CotxBottomTab.HOME -> openFeed(FeedTab.FOLLOWING)
-                        CotxBottomTab.EXPLORE -> openFeed(FeedTab.EXPLORE)
-                        CotxBottomTab.NOTE -> {}
-                        CotxBottomTab.MESSAGES -> {
-                            if (user.uid.isNotEmpty()) chatViewModel.markAllConversationsAsRead(user.uid)
-                            navController.navigate(Screen.Messages.route)
-                        }
-                        CotxBottomTab.NOTIFICATIONS -> {
-                            if (user.uid.isNotEmpty()) notificationViewModel.markAllAsRead(user.uid)
-                            navController.navigate(Screen.Notifications.route)
-                        }
-                        CotxBottomTab.PROFILE -> navController.navigate(Screen.Profile.createRoute(null))
-                    }
-                },
-                onOpenMyLessons = { navController.navigate(Screen.MyLessons.route) },
-                onOpenCalendar = { navController.navigate(Screen.WeeklyCalendar.route) },
-                onOpenStudyLog = { navController.navigate(Screen.StudyLog.route) },
-                onFindTeacher = { navController.navigate(Screen.TeacherExplore.route) },
-                onCreateRequest = { navController.navigate(Screen.LessonRequestForm.route) }
-            )
-        }
-
         composable(Screen.StudyLog.route) {
             val user = currentUser ?: return@composable
             com.cotx.app.ui.screens.study.StudyLogScreen(
@@ -681,6 +635,10 @@ fun CotxNavGraph(
                 onNavigateToStudyLog = {
                     navController.navigate(Screen.StudyLog.route)
                 },
+                onNavigateToMyLessons = { navController.navigate(Screen.MyLessons.route) },
+                onNavigateToCalendar = { navController.navigate(Screen.WeeklyCalendar.route) },
+                onNavigateToPrivateLessons = { navController.navigate(Screen.TeacherExplore.route) },
+                onNavigateToCreateLessonRequest = { navController.navigate(Screen.LessonRequestForm.route) },
                 isAdmin = isAdmin,
                 onNavigateToAdmin = {
                     navController.navigate(Screen.AdminTeachers.route)
@@ -1035,7 +993,6 @@ fun CotxNavGraph(
                         if (uid.isNotEmpty()) notificationViewModel.markAllAsRead(uid)
                         navController.navigate(Screen.Notifications.route)
                     }
-                    CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                     CotxBottomTab.PROFILE -> navController.navigate(Screen.Profile.createRoute(null))
                 }
             }

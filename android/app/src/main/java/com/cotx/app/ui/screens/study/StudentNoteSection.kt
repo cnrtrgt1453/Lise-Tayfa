@@ -2,17 +2,15 @@ package com.cotx.app.ui.screens.study
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material.icons.outlined.MailOutline
-import androidx.compose.material.icons.outlined.PersonSearch
 import androidx.compose.material.icons.outlined.PostAdd
+import androidx.compose.material.icons.outlined.School
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,8 +25,6 @@ import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.data.model.StudyLog
 import com.cotx.app.data.model.User
 import com.cotx.app.data.repository.StudyLogRepository
-import com.cotx.app.ui.components.CotxBottomBar
-import com.cotx.app.ui.components.CotxBottomTab
 import com.cotx.app.ui.screens.teacher.QuickAction
 import com.cotx.app.ui.screens.teacher.QuickActionTile
 import com.cotx.app.ui.screens.teacher.SummaryTile
@@ -48,121 +44,87 @@ import java.util.Locale
 private val TR = Locale("tr", "TR")
 
 /**
- * Öğrencinin "Not" ekranı (öğretmen Paneli'nin öğrenci karşılığı): sıradaki özel ders, bekleyen davetler,
- * bu haftanın ders ve soru çözüm özeti ile Derslerim, haftalık takvim, soru çözüm takibi ve
- * öğretmen bulma ekranlarına geçişler tek yerde.
+ * Öğrencinin kendi Profil sayfasındaki ders ve çalışma bölümü (eski "Not" sekmesi ile üst çubuktaki
+ * "Özel Ders" girişinin yerini alır): sıradaki özel ders, yanıt bekleyen davetler, bu haftanın ders ve
+ * soru çözüm özeti ile Derslerim, haftalık takvim, soru çözüm takibi, Özel Ders (öğretmenler, ilanlar,
+ * talepler) ve ders talebi açma geçişleri tek yerde.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun StudentNoteScreen(
+fun StudentNoteSection(
     user: User,
-    unreadNotificationCount: Int,
-    unreadMessageCount: Int,
-    onTabSelected: (CotxBottomTab) -> Unit,
     onOpenMyLessons: () -> Unit,
     onOpenCalendar: () -> Unit,
     onOpenStudyLog: () -> Unit,
-    onFindTeacher: () -> Unit,
-    onCreateRequest: () -> Unit
+    onOpenPrivateLessons: () -> Unit,
+    onCreateRequest: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val (lessons, lessonsLoading, lessonsError) = com.cotx.app.ui.screens.schedule.rememberLessons(user)
     val (logs, logsLoading, logsError) = rememberStudyLogs(user)
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            SimpleDateFormat("EEEE, d MMMM", TR).format(Date()),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            "Merhaba, ${user.displayName.substringBefore(' ').ifEmpty { "öğrenci" }}",
-                            style = MaterialTheme.typography.titleLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            )
-        },
-        bottomBar = {
-            CotxBottomBar(
-                currentTab = CotxBottomTab.NOTE,
-                unreadNotificationCount = unreadNotificationCount,
-                unreadMessageCount = unreadMessageCount,
-                onTabSelected = onTabSelected
-            )
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        Text("Derslerim ve çalışmam", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+
+        val now = remember(lessons) { Date() }
+        val weekStart = remember { LessonStats.weekStart() }
+        val weekEnd = remember(weekStart) { LessonStats.addDays(weekStart, 7) }
+        val pending = lessons.filter {
+            it.status == LessonConstants.LESSON_INVITED && (it.endAt?.after(now) ?: false)
         }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            val now = remember(lessons) { Date() }
-            val weekStart = remember { LessonStats.weekStart() }
-            val weekEnd = remember(weekStart) { LessonStats.addDays(weekStart, 7) }
-            val pending = lessons.filter {
-                it.status == LessonConstants.LESSON_INVITED && (it.endAt?.after(now) ?: false)
-            }
-            val next = lessons
-                .filter { it.status == LessonConstants.LESSON_ACCEPTED && (it.endAt?.after(now) ?: false) }
-                .minByOrNull { it.startAt ?: Date(Long.MAX_VALUE) }
-            val weekLessons = lessons.count {
-                it.status in listOf(LessonConstants.LESSON_ACCEPTED, LessonConstants.LESSON_DONE) &&
-                    LessonStats.inRange(it, weekStart, weekEnd)
-            }
+        val next = lessons
+            .filter { it.status == LessonConstants.LESSON_ACCEPTED && (it.endAt?.after(now) ?: false) }
+            .minByOrNull { it.startAt ?: Date(Long.MAX_VALUE) }
+        val weekLessons = lessons.count {
+            it.status in listOf(LessonConstants.LESSON_ACCEPTED, LessonConstants.LESSON_DONE) &&
+                LessonStats.inRange(it, weekStart, weekEnd)
+        }
 
-            val today = remember { StudyStats.range(StudyStats.Period.DAY, Date(), 0) }
-            val week = remember { StudyStats.range(StudyStats.Period.WEEK, Date(), 0) }
-            val todayTotals = remember(logs) { StudyStats.totals(logs.filter { StudyStats.inRange(it, today.first, today.second) }) }
-            val weekTotals = remember(logs) { StudyStats.totals(logs.filter { StudyStats.inRange(it, week.first, week.second) }) }
+        val today = remember { StudyStats.range(StudyStats.Period.DAY, Date(), 0) }
+        val week = remember { StudyStats.range(StudyStats.Period.WEEK, Date(), 0) }
+        val todayTotals = remember(logs) { StudyStats.totals(logs.filter { StudyStats.inRange(it, today.first, today.second) }) }
+        val weekTotals = remember(logs) { StudyStats.totals(logs.filter { StudyStats.inRange(it, week.first, week.second) }) }
 
-            if (lessonsLoading) {
-                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PrimaryPurple)
-                }
-            } else {
-                StudentNextLessonCard(next, now, lessonsError != null, onOpenMyLessons, onFindTeacher)
+        if (lessonsLoading) {
+            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = PrimaryPurple)
             }
+        } else {
+            StudentNextLessonCard(next, now, lessonsError != null, onOpenMyLessons, onOpenPrivateLessons)
+        }
 
-            if (!lessonsLoading && pending.isNotEmpty()) {
-                PendingInvitesCard(pending.size, onOpenMyLessons)
-            }
+        if (!lessonsLoading && pending.isNotEmpty()) {
+            PendingInvitesCard(pending.size, onOpenMyLessons)
+        }
 
-            fun lessonValue(text: String) = if (lessonsLoading) "…" else if (lessonsError != null) "–" else text
-            fun logValue(text: String) = if (logsLoading) "…" else if (logsError != null) "–" else text
+        fun lessonValue(text: String) = if (lessonsLoading) "…" else if (lessonsError != null) "–" else text
+        fun logValue(text: String) = if (logsLoading) "…" else if (logsError != null) "–" else text
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            SummaryTile("Bu hafta", lessonValue("$weekLessons ders"), Modifier.weight(1f), onOpenCalendar)
+            SummaryTile("Bugün", logValue("${todayTotals.solved} soru"), Modifier.weight(1f), onOpenStudyLog)
+            SummaryTile("Bu hafta", logValue("${weekTotals.solved} soru"), Modifier.weight(1f), onOpenStudyLog)
+        }
+
+        StudyCard(weekTotals, logsLoading, logsError != null, onOpenStudyLog)
+
+        Text("Hızlı geçiş", style = MaterialTheme.typography.titleMedium)
+        val actions = listOf(
+            QuickAction(Icons.Outlined.School, "Özel Ders", onOpenPrivateLessons),
+            QuickAction(Icons.Outlined.EventAvailable, "Derslerim", onOpenMyLessons),
+            QuickAction(Icons.Outlined.CalendarMonth, "Haftalık takvim", onOpenCalendar),
+            QuickAction(Icons.Outlined.EditNote, "Soru çözüm takibi", onOpenStudyLog),
+            QuickAction(Icons.Outlined.PostAdd, "Ders talebi aç", onCreateRequest)
+        )
+        actions.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                SummaryTile("Bu hafta", lessonValue("$weekLessons ders"), Modifier.weight(1f), onOpenCalendar)
-                SummaryTile("Bugün", logValue("${todayTotals.solved} soru"), Modifier.weight(1f), onOpenStudyLog)
-                SummaryTile("Bu hafta", logValue("${weekTotals.solved} soru"), Modifier.weight(1f), onOpenStudyLog)
+                row.forEach { QuickActionTile(it, Modifier.weight(1f)) }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
-
-            StudyCard(weekTotals, logsLoading, logsError != null, onOpenStudyLog)
-
-            Text("Hızlı geçiş", style = MaterialTheme.typography.titleMedium)
-            val actions = listOf(
-                QuickAction(Icons.Outlined.EventAvailable, "Derslerim", onOpenMyLessons),
-                QuickAction(Icons.Outlined.CalendarMonth, "Haftalık takvim", onOpenCalendar),
-                QuickAction(Icons.Outlined.EditNote, "Soru çözüm takibi", onOpenStudyLog),
-                QuickAction(Icons.Outlined.PersonSearch, "Öğretmen bul", onFindTeacher),
-                QuickAction(Icons.Outlined.PostAdd, "Ders talebi aç", onCreateRequest)
-            )
-            actions.chunked(2).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    row.forEach { QuickActionTile(it, Modifier.weight(1f)) }
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-
-            com.cotx.app.ui.screens.lesson.ReminderToggleRow()
         }
+
+        com.cotx.app.ui.screens.lesson.ReminderToggleRow()
     }
 }
 

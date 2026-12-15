@@ -59,6 +59,11 @@ fun ProfileScreen(
     onNavigateToBlockedUsers: () -> Unit = {},
     onNavigateToTeacherInfo: () -> Unit = {},
     onNavigateToStudyLog: () -> Unit = {},
+    // Öğrencinin kendi profilindeki ders/çalışma bölümü (eski "Not" sekmesi ve "Özel Ders" girişi)
+    onNavigateToMyLessons: () -> Unit = {},
+    onNavigateToCalendar: () -> Unit = {},
+    onNavigateToPrivateLessons: () -> Unit = {},
+    onNavigateToCreateLessonRequest: () -> Unit = {},
     isAdmin: Boolean = false,
     onNavigateToAdmin: () -> Unit = {},
     onNavigateBack: () -> Unit
@@ -302,7 +307,6 @@ fun ProfileScreen(
                             CotxBottomTab.HOME -> onNavigateToHome()
                             CotxBottomTab.MESSAGES -> onNavigateToDMList()
                             CotxBottomTab.NOTIFICATIONS -> onNavigateToNotifications()
-                            CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                             CotxBottomTab.PROFILE -> {}
                         }
                     }
@@ -583,30 +587,18 @@ fun ProfileScreen(
                 }
             }
 
-            // 2a. Soru çözüm takibi girişi (yalnızca öğrencinin kendi profilinde)
-            if (isOwnProfile && !displayedUser.isTeacher) {
-                item(key = "study_log_entry") {
-                    Card(
-                        onClick = onNavigateToStudyLog,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                        colors = appCardColors(),
-                        border = appCardBorder()
-                    ) {
-                        Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, tint = PrimaryPurple)
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Soru Takibi", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold))
-                                Text(
-                                    "Çözdüğün soruları kaydet, günlük ve haftalık toplamlarını gör",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
+            // 2a. Ders ve çalışma bölümü (yalnızca öğrencinin kendi profilinde): sıradaki ders, davetler,
+            // soru çözüm özeti, Derslerim, takvim, Özel Ders, ders talebi. Rol yüklenene kadar gösterilmez.
+            if (isOwnProfile && displayedUser.role.isNotEmpty() && !displayedUser.isTeacher) {
+                item(key = "student_note_section") {
+                    com.cotx.app.ui.screens.study.StudentNoteSection(
+                        user = displayedUser,
+                        onOpenMyLessons = onNavigateToMyLessons,
+                        onOpenCalendar = onNavigateToCalendar,
+                        onOpenStudyLog = onNavigateToStudyLog,
+                        onOpenPrivateLessons = onNavigateToPrivateLessons,
+                        onCreateRequest = onNavigateToCreateLessonRequest
+                    )
                 }
             }
 

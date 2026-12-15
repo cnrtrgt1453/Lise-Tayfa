@@ -82,7 +82,6 @@ fun NotificationScreen(
                         CotxBottomTab.HOME -> onNavigateToHome()
                         CotxBottomTab.MESSAGES -> onNavigateToDMList()
                         CotxBottomTab.NOTIFICATIONS -> {}
-                        CotxBottomTab.NOTE -> {} // Not sekmesi alt menüden kendisi açılır
                         CotxBottomTab.PROFILE -> onNavigateToProfile(null)
                     }
                 }
