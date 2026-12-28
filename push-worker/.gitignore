@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars*
+# Firebase hizmet hesabı anahtarı asla depoya girmemeli
+*service-account*.json
+*firebase-adminsdk*.json
+cotx-*.json
