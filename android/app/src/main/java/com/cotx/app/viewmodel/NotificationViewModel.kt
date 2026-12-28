@@ -52,18 +52,11 @@ class NotificationViewModel(
                 for (notif in newUnreadNotifications) {
                     com.cotx.app.util.NotificationHelper.showNotification(
                         context = context.applicationContext,
-                        title = "cotx • " + when (notif.type) {
-                            "LIKE" -> "Beğeni ❤️"
-                            "COMMENT" -> "Yeni Çözüm / Yorum 💬"
-                            "FOLLOW" -> "Yeni Takipçi 👤"
-                            "NEW_QUESTION" -> "Yeni Soru 🚀"
-                            "TEACHER_APPROVED" -> "Öğretmen Onayı ✅"
-                            "TEACHER_REJECTED" -> "Öğretmen Başvurusu"
-                            else -> "Bildirim 🔔"
-                        },
+                        title = com.cotx.app.util.NotificationHelper.titleFor(notif.type),
                         message = notif.message,
                         questionId = notif.questionId,
-                        notificationType = notif.type
+                        notificationType = notif.type,
+                        notificationId = notif.id.hashCode()
                     )
                 }
             }

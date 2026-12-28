@@ -16,7 +16,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import androidx.navigation.compose.rememberNavController
+import com.cotx.app.data.model.LessonConstants
 import com.cotx.app.ui.navigation.CotxNavGraph
+import com.cotx.app.ui.navigation.Screen
 import com.cotx.app.ui.theme.CotxTheme
 import com.cotx.app.util.NotificationHelper
 import com.google.firebase.auth.FirebaseAuth
@@ -30,26 +32,42 @@ class MainActivity : ComponentActivity() {
             // Permission result handled
         }
 
-    private var targetQuestionId by mutableStateOf<String?>(null)
-    // Ders hatırlatıcısına dokunulduğunda artan sayaç: NavGraph Derslerim'i açar
-    private var openLessonsRequest by mutableStateOf(0)
+    // Dokunulan bildirimin açacağı ekran ve dokunma zamanı (aynı ekran ikinci kez de açılabilsin diye)
+    private var openRoute by mutableStateOf<String?>(null)
+    private var openRouteRequest by mutableStateOf(0L)
+
+    private fun readOpenRoute(intent: android.content.Intent?) {
+        openRoute = notificationRoute(intent ?: return) ?: return
+        openRouteRequest = System.currentTimeMillis()
+    }
+
+    /** Rota intent'ten hazır alınmaz, bilinen türlerden kurulur (bu Activity'yi başka uygulamalar da açabilir) */
+    private fun notificationRoute(intent: android.content.Intent): String? {
+        if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_LESSONS, false)) return Screen.MyLessons.route
+        val questionId = intent.getStringExtra(NotificationHelper.EXTRA_QUESTION_ID).orEmpty()
+        if (questionId.isNotEmpty()) return Screen.QuestionDetail.createRoute(android.net.Uri.encode(questionId))
+        val type = intent.getStringExtra(NotificationHelper.EXTRA_NOTIFICATION_TYPE) ?: return null
+        val senderId = intent.getStringExtra(NotificationHelper.EXTRA_SENDER_ID).orEmpty()
+        return when {
+            type in LessonConstants.SCHEDULE_NOTIFICATIONS -> Screen.MyLessons.route
+            type == NotificationHelper.TYPE_DIRECT_MESSAGE && senderId.isNotEmpty() -> {
+                val name = intent.getStringExtra(NotificationHelper.EXTRA_SENDER_NAME).orEmpty().ifEmpty { "Kullanıcı" }
+                Screen.DirectMessage.createRoute(android.net.Uri.encode(senderId), android.net.Uri.encode(name))
+            }
+            else -> Screen.Notifications.route
+        }
+    }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val qId = intent.getStringExtra(NotificationHelper.EXTRA_QUESTION_ID)
-        if (!qId.isNullOrEmpty()) {
-            targetQuestionId = qId
-        }
-        if (intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_LESSONS, false)) openLessonsRequest++
+        readOpenRoute(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Extract question ID from notification intent if launched from notification
-        targetQuestionId = intent?.getStringExtra(NotificationHelper.EXTRA_QUESTION_ID)
-        if (intent?.getBooleanExtra(NotificationHelper.EXTRA_OPEN_LESSONS, false) == true) openLessonsRequest++
+        if (savedInstanceState == null) readOpenRoute(intent)
 
         // Create system notification channel
         NotificationHelper.createNotificationChannel(this)
@@ -72,8 +90,8 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
                     CotxNavGraph(
                         navController = navController,
-                        initialQuestionId = targetQuestionId,
-                        openLessonsRequest = openLessonsRequest
+                        openRoute = openRoute,
+                        openRouteRequest = openRouteRequest
                     )
                 }
             }

@@ -7,6 +7,11 @@ if (keyPropertiesFile.exists()) {
     keyProperties.load(FileInputStream(keyPropertiesFile))
 }
 
+// Test bildirim sunucusunun adresi (push-worker/README.md). Depoya girmeyen local.properties'ten okunur.
+val localProperties = Properties()
+rootProject.file("local.properties").takeIf { it.exists() }?.let { f -> FileInputStream(f).use { localProperties.load(it) } }
+val testPushRelayUrl = localProperties.getProperty("push.relay.test.url", "").trim().trimEnd('/')
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -38,6 +43,8 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        // Boş = anlık bildirim sunucusu kapalı. Yalnızca test projesine bağlı debug derlemesi doldurur.
+        buildConfigField("String", "PUSH_RELAY_URL", "\"\"")
     }
 
     buildTypes {
@@ -50,6 +57,7 @@ android {
                 applicationIdSuffix = ".debug"
                 versionNameSuffix = "-test"
                 resValue("string", "app_label", "cotx TEST")
+                buildConfigField("String", "PUSH_RELAY_URL", "\"$testPushRelayUrl\"")
             } else {
                 resValue("string", "app_label", "cotx")
             }

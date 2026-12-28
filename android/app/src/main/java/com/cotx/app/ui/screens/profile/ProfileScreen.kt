@@ -66,6 +66,8 @@ fun ProfileScreen(
     onNavigateToCreateLessonRequest: () -> Unit = {},
     isAdmin: Boolean = false,
     onNavigateToAdmin: () -> Unit = {},
+    // Oturumdaki kullanıcının eldeki profili: sunucudan tazesi gelene kadar gösterilir
+    initialUser: User? = null,
     onNavigateBack: () -> Unit
 ) {
     val authRepository = remember { AuthRepository() }
@@ -78,8 +80,8 @@ fun ProfileScreen(
 
     // The acting/session identity (uid, displayName, photoUrl) used to attribute
     // follow/like/report mutations - fetched here rather than passed in from NavGraph.
-    var myUser by remember(currentUserId) { mutableStateOf(User(uid = currentUserId, displayName = "Öğrenci")) }
-    var displayedUser by remember(effectiveTargetUserId) { mutableStateOf(User(uid = effectiveTargetUserId, displayName = "Öğrenci")) }
+    var myUser by remember(currentUserId) { mutableStateOf(initialUser ?: User(uid = currentUserId, displayName = "Öğrenci")) }
+    var displayedUser by remember(effectiveTargetUserId) { mutableStateOf(initialUser?.takeIf { isOwnProfile } ?: User(uid = effectiveTargetUserId, displayName = "Öğrenci")) }
     var userQuestions by remember(effectiveTargetUserId) { mutableStateOf<List<Question>>(emptyList()) }
     var isLoadingQuestions by remember(effectiveTargetUserId) { mutableStateOf(true) }
 

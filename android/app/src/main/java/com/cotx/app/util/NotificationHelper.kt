@@ -22,6 +22,22 @@ object NotificationHelper {
     const val EXTRA_NOTIFICATION_TYPE = "extra_notification_type"
     /** Ders hatırlatıcısından açılınca Derslerim ekranına git */
     const val EXTRA_OPEN_LESSONS = "extra_open_lessons"
+    const val EXTRA_SENDER_ID = "extra_sender_id"
+    const val EXTRA_SENDER_NAME = "extra_sender_name"
+
+    /** Yeni özel mesaj (yalnızca anlık bildirimde kullanılır, notifications koleksiyonunda yoktur) */
+    const val TYPE_DIRECT_MESSAGE = "DIRECT_MESSAGE"
+
+    fun titleFor(type: String?): String = "cotx • " + when (type) {
+        "LIKE" -> "Beğeni ❤️"
+        "COMMENT" -> "Yeni Çözüm / Yorum 💬"
+        "FOLLOW" -> "Yeni Takipçi 👤"
+        "NEW_QUESTION" -> "Yeni Soru 🚀"
+        "TEACHER_APPROVED" -> "Öğretmen Onayı ✅"
+        "TEACHER_REJECTED" -> "Öğretmen Başvurusu"
+        TYPE_DIRECT_MESSAGE -> "Yeni Mesaj 💬"
+        else -> "Bildirim 🔔"
+    }
 
     /**
      * Creates notification channel for Android 8.0 (API 26) and above.
@@ -48,7 +64,11 @@ object NotificationHelper {
         message: String,
         questionId: String? = null,
         notificationType: String? = null,
-        notificationId: Int = System.currentTimeMillis().toInt()
+        // Aynı olay hem canlı dinleyiciden hem anlık bildirimden gelebilir: kaydın kimliğinden
+        // üretilen sabit numara sayesinde ikincisi yeni bildirim açmaz, öncekinin yerine geçer
+        notificationId: Int = System.currentTimeMillis().toInt(),
+        senderId: String? = null,
+        senderName: String? = null
     ) {
         try {
             val notificationManagerCompat = NotificationManagerCompat.from(context)
@@ -65,6 +85,10 @@ object NotificationHelper {
                 }
                 if (!notificationType.isNullOrEmpty()) {
                     putExtra(EXTRA_NOTIFICATION_TYPE, notificationType)
+                }
+                if (!senderId.isNullOrEmpty()) {
+                    putExtra(EXTRA_SENDER_ID, senderId)
+                    putExtra(EXTRA_SENDER_NAME, senderName.orEmpty())
                 }
             }
 
@@ -83,6 +107,7 @@ object NotificationHelper {
                 .setContentText(message)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
                 .setSound(defaultSoundUri)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setDefaults(NotificationCompat.DEFAULT_ALL)
