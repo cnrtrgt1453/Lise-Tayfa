@@ -248,6 +248,7 @@ class ChatRepository(
             receiverConv
         )
         batch.commit().await()
+        PushRelay.messageCreated(roomId, messageId)
 
         // Trigger cleanup of older messages
         CoroutineScope(Dispatchers.IO).launch {

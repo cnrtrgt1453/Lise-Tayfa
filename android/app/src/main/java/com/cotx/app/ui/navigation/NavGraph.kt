@@ -55,13 +55,14 @@ import com.cotx.app.viewmodel.ChatViewModel
 import com.cotx.app.viewmodel.FeedTab
 import com.cotx.app.viewmodel.FeedViewModel
 import com.cotx.app.viewmodel.NotificationViewModel
+import com.cotx.app.viewmodel.StartupState
 
 @Composable
 fun CotxNavGraph(
     navController: NavHostController,
-    initialQuestionId: String? = null,
-    // Ders hatırlatıcısı bildirimine dokunulunca artar → Derslerim açılır
-    openLessonsRequest: Int = 0,
+    // Dokunulan bildirimin (ders hatırlatıcısı, anlık bildirim) açacağı ekran ve dokunma zamanı
+    openRoute: String? = null,
+    openRouteRequest: Long = 0L,
     authViewModel: AuthViewModel = viewModel(),
     feedViewModel: FeedViewModel = viewModel(),
     addQuestionViewModel: AddQuestionViewModel = viewModel(),
@@ -88,20 +89,14 @@ fun CotxNavGraph(
         val uid = currentUser?.uid
         if (list != null && !uid.isNullOrEmpty()) com.cotx.app.reminder.LessonReminders.sync(context, uid, list)
     }
-    // Ders hatırlatıcısına dokunulduysa, ana ekran (Panel/akış) kurulduktan sonra bir kez Derslerim'i aç
-    var handledOpenLessons by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    // Bildirime dokunulduysa, ana ekran (Panel/akış) kurulduktan sonra ilgili ekranı bir kez aç
+    var handledOpenRoute by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(0L) }
 
     androidx.compose.runtime.LaunchedEffect(currentUser?.uid) {
         val uid = currentUser?.uid ?: ""
         if (uid.isNotEmpty()) {
             chatViewModel.initListeners(uid)
             notificationViewModel.initRealtimeListener(uid, context)
-        }
-    }
-
-    androidx.compose.runtime.LaunchedEffect(currentUser, initialQuestionId) {
-        if (currentUser != null && !initialQuestionId.isNullOrEmpty()) {
-            navController.navigate(Screen.QuestionDetail.createRoute(initialQuestionId))
         }
     }
 
@@ -119,8 +114,30 @@ fun CotxNavGraph(
         }
     }
 
+    // Uygulama açılırken gösterilecek ilk ekran: oturum açıksa Profil, değilse giriş. Oturum belli olunca
+    // bir kez seçilir; sonradan değişmez (değişirse NavHost tüm ekran yığınını baştan kurar).
+    val startupState by authViewModel.startupState.collectAsState()
+    var startDestination by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.LaunchedEffect(startupState) {
+        if (startupState != StartupState.READY || startDestination != null) return@LaunchedEffect
+        val user = authViewModel.currentUser.value
+        startDestination = if (user != null && user.role.isNotEmpty()) Screen.Profile.route else homeRouteFor(user)
+    }
+    // Ekranlar kuruldu mu? Bundan önce navigate çağrılamaz
+    val navReady = startupState == StartupState.READY && startDestination != null
+
+    // Oturum yoksa (ör. hesap silinmiş ya da arka planda oturum düşmüş) giriş ekranına dön
+    androidx.compose.runtime.LaunchedEffect(navReady, currentUser?.uid) {
+        if (!navReady || authViewModel.currentUser.value != null) return@LaunchedEffect
+        val route = navController.currentDestination?.route
+        if (route != Screen.Login.route && route != Screen.Register.route) {
+            navController.navigate(Screen.Login.route) { popUpTo(0) { inclusive = true } }
+        }
+    }
+
     // Rolü olmayan (yeni veya eski sürümden gelen) kullanıcıyı bir kez rol seçimine yönlendir
-    androidx.compose.runtime.LaunchedEffect(currentUser?.uid, currentUser?.role) {
+    androidx.compose.runtime.LaunchedEffect(navReady, currentUser?.uid, currentUser?.role) {
+        if (!navReady) return@LaunchedEffect
         val user = currentUser ?: return@LaunchedEffect
         if (user.role.isEmpty()) {
             val route = navController.currentDestination?.route
@@ -131,8 +148,6 @@ fun CotxNavGraph(
             }
         }
     }
-
-    val startDestination = homeRouteFor(currentUser)
 
     // Yönetici mi? (admins/{uid} belgesi Console'dan elle oluşturulur). Yalnızca menü girişini gösterir;
     // asıl yetki kontrolü firestore.rules'ta.
@@ -160,16 +175,21 @@ fun CotxNavGraph(
     // Profil, bildirimler ve ayarlar açık kalır. Bu kısıtlama arayüz düzeyindedir; özel ders talepleri gibi
     // yalnızca onaylı öğretmenlere açık veriler ayrıca firestore.rules ile korunur.
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
-    androidx.compose.runtime.LaunchedEffect(openLessonsRequest, currentBackStackEntry?.destination?.route, currentUser?.uid) {
-        val user = currentUser ?: return@LaunchedEffect
-        if (openLessonsRequest <= handledOpenLessons) return@LaunchedEffect
-        // Açılışta giriş ekranı ana ekrana yönlendirip yığını sıfırlıyor; rota yerleşene kadar bekle
-        // (rota değişirse bu efekt iptal olup yeniden başlar)
-        kotlinx.coroutines.delay(800)
-        if (currentBackStackEntry?.destination?.route == homeRouteFor(user)) {
-            handledOpenLessons = openLessonsRequest
-            navController.navigate(Screen.MyLessons.route)
+    androidx.compose.runtime.LaunchedEffect(openRouteRequest, currentBackStackEntry?.id, currentUser?.uid) {
+        if (currentUser == null || openRoute == null || openRouteRequest <= handledOpenRoute) return@LaunchedEffect
+        // Giriş ve rol seçimi bitmeden açma. Bunun dışında hangi ekranda olunduğu önemli değil: kullanıcı
+        // bu arada başka sekmeye geçmiş olsa da bildirimin ekranı açılmalı.
+        val settled = when (currentBackStackEntry?.destination?.route) {
+            null, Screen.Login.route, Screen.Register.route,
+            Screen.RoleSelection.route, Screen.TeacherOnboarding.route -> false
+            else -> true
         }
+        if (!settled) return@LaunchedEffect
+        // Girişten hemen sonra ana ekrana geçilirken yığın sıfırlanıyor; yığın durulana kadar bekle
+        // (yeni bir ekran açılırsa bu efekt iptal olup yeniden başlar)
+        kotlinx.coroutines.delay(400)
+        handledOpenRoute = openRouteRequest
+        navController.navigate(openRoute)
     }
     val gateTab: CotxBottomTab? = when (currentBackStackEntry?.destination?.route) {
         Screen.TeacherPanel.route, Screen.TeacherRequests.route, Screen.TeacherListings.route,
@@ -196,6 +216,19 @@ fun CotxNavGraph(
         }
     }
 
+    val firstScreen = startDestination
+    if (!navReady || firstScreen == null) {
+        StartupScreen(
+            failed = startupState == StartupState.FAILED,
+            onRetry = { authViewModel.loadSession() },
+            onLogout = {
+                com.cotx.app.reminder.LessonReminders.clear(context)
+                authViewModel.logout()
+            }
+        )
+        return
+    }
+
     androidx.compose.runtime.CompositionLocalProvider(LocalTeacherNav provides teacherNavState) {
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxSize()) {
     // Klavye açılınca içerik klavyenin üstünde kalacak kadar kısalır (manifestte adjustResize);
@@ -206,7 +239,7 @@ fun CotxNavGraph(
     androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.weight(1f)) {
     NavHost(
         navController = navController,
-        startDestination = startDestination
+        startDestination = firstScreen
     ) {
         composable(Screen.Login.route) {
             LoginScreen(
@@ -567,6 +600,7 @@ fun CotxNavGraph(
 
             ProfileScreen(
                 currentUserId = myUserId,
+                initialUser = currentUser,
                 targetUserId = targetUserId,
                 unreadNotificationCount = unreadNotificationCount,
                 unreadMessageCount = unreadMessageCount,

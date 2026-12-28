@@ -56,6 +56,7 @@ class NotificationRepository(
         )
 
         firestore.collection("notifications").document(id).set(notification).await()
+        PushRelay.notificationCreated(id)
         Unit
     }.onFailure { e ->
         android.util.Log.e("NotificationRepository", "sendNotification failed to recipient $userId: ${e.message}", e)

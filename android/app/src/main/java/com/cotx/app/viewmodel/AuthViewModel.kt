@@ -23,6 +23,9 @@ sealed interface AuthUiState {
     data class Error(val message: String, val debugInfo: DebugErrorInfo? = null) : AuthUiState
 }
 
+/** Uygulama açılırken oturumun durumu; READY olduğunda currentUser boşsa oturum yoktur */
+enum class StartupState { LOADING, READY, FAILED }
+
 class AuthViewModel(
     private val repository: AuthRepository = AuthRepository()
 ) : ViewModel() {
@@ -33,8 +36,30 @@ class AuthViewModel(
     private val _currentUser = MutableStateFlow<User?>(null)
     val currentUser: StateFlow<User?> = _currentUser.asStateFlow()
 
+    private val _startupState = MutableStateFlow(StartupState.LOADING)
+    val startupState: StateFlow<StartupState> = _startupState.asStateFlow()
+
     init {
-        checkCurrentUser()
+        loadSession()
+    }
+
+    /** Açılış: önce telefonda kayıtlı profille hemen aç, sonra güncelini sunucudan al */
+    fun loadSession() {
+        if (repository.currentUser == null) {
+            _startupState.value = StartupState.READY
+            return
+        }
+        _startupState.value = StartupState.LOADING
+        viewModelScope.launch {
+            // Rolü boş kayıt eski olabilir; rol seçim ekranını yanlışlıkla açmamak için sunucu beklenir
+            repository.getCachedUserProfile().getOrNull()
+                ?.takeIf { it.uid.isNotEmpty() && it.role.isNotEmpty() }
+                ?.let { cached ->
+                    _currentUser.value = cached
+                    _startupState.value = StartupState.READY
+                }
+            checkCurrentUser()
+        }
     }
 
     fun checkCurrentUser() {
@@ -44,6 +69,11 @@ class AuthViewModel(
                 if (user != null) {
                     _uiState.value = AuthUiState.Success(user)
                 }
+                _startupState.value = StartupState.READY
+            }.onFailure { error ->
+                Log.w("AuthViewModel", "Profil yüklenemedi", error)
+                // Oturum açık ama profil hiç okunamadı: giriş ekranı yerine "Tekrar dene" gösterilir
+                if (_startupState.value == StartupState.LOADING) _startupState.value = StartupState.FAILED
             }
         }
     }
@@ -282,6 +312,7 @@ class AuthViewModel(
     fun logout() {
         repository.logout()
         _currentUser.value = null
+        _startupState.value = StartupState.READY
         _uiState.value = AuthUiState.Idle
     }
 }

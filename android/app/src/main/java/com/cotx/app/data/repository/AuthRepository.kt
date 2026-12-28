@@ -120,6 +120,18 @@ class AuthRepository(
         }
     }
 
+    /** Telefonda kayıtlı (son görülen) profil: ağ beklenmeden okunur, eski olabilir */
+    suspend fun getCachedUserProfile(): Result<User?> = runCatching {
+        val uid = currentUser?.uid ?: return@runCatching null
+        val cache = com.google.firebase.firestore.Source.CACHE
+        val user = firestore.collection("users").document(uid).get(cache).await().toObject(User::class.java)
+            ?: return@runCatching null
+        val blocks = runCatching {
+            (blocksRef(uid).get(cache).await().get("ids") as? List<*>)?.filterIsInstance<String>()
+        }.getOrNull().orEmpty()
+        user.copy(blockedUsers = (blocks + user.blockedUsers).distinct())
+    }
+
     suspend fun getCurrentUserProfile(): Result<User?> = runCatching {
         val uid = currentUser?.uid ?: return@runCatching null
         val doc = firestore.collection("users").document(uid).get().await()

@@ -1,0 +1,13 @@
+# YALNIZCA TEST PROJESİ. Canlı proje (cotx-c167c) için ayar bilerek yoktur.
+name = "cotx-push-test"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# Kayıtlarda kimlik ya da mesaj içeriği yazılmaz (bkz. src/index.js)
+[observability]
+enabled = true
+
+[vars]
+FIREBASE_PROJECT_ID = "cotx-test"
+
+# Gizli değer (bu dosyaya YAZMA): npx wrangler secret put FIREBASE_SERVICE_ACCOUNT
