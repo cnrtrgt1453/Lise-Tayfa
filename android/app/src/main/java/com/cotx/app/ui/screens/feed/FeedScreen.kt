@@ -641,6 +641,15 @@ fun QuestionCard(
                     com.cotx.app.util.ImageModelResolver.resolve(question.imageUrl)
                 }
 
+                var showFullImage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                if (showFullImage) {
+                    com.cotx.app.ui.components.FullScreenImageViewer(
+                        model = imageModel,
+                        contentDescription = "Soru görseli, tam ekran",
+                        onDismiss = { showFullImage = false }
+                    )
+                }
+
                 Box {
                     AsyncImage(
                         model = imageModel,
@@ -648,7 +657,8 @@ fun QuestionCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 280.dp)
-                            .clip(RoundedCornerShape(12.dp)),
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable(enabled = imageModel != null, onClickLabel = "Fotoğrafı büyüt") { showFullImage = true },
                         contentScale = ContentScale.Crop
                     )
                     if (question.mode.isNotEmpty()) {
